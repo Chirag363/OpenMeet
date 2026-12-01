@@ -1,0 +1,111 @@
+import asyncio
+import json
+from uuid import uuid4
+
+import httpx
+import pytest
+
+from app.knowledge.content import DocumentError, extract_chunks
+from app.knowledge.embeddings import embed
+from app.meetings.contracts import Platform, Status, Utterance
+from app.meetings.conversation import addressed_question
+from app.meetings.probe import Session
+from app.meetings.replies import LiveReplies
+from app.meetings.summary import summarize
+
+
+def test_ingestion_splits_and_validates_text():
+    chunks = extract_chunks("runbook.md", ("Deployment notes contain a rollback.\n" * 180).encode())
+    assert len(chunks) > 1
+    assert all(page is None and len(text) <= 1150 for page, text in chunks)
+    with pytest.raises(DocumentError, match="UTF-8"):
+        extract_chunks("runbook.txt", b"\xff")
+    with pytest.raises(DocumentError, match="selectable text"):
+        extract_chunks("blank.md", b"  \n")
+
+
+def test_wake_name_and_question_can_arrive_in_separate_utterances():
+    wake = Utterance(1, "Sam", "Hey OpenMeet.", 1.0, 1.5)
+    question = Utterance(1, "Sam", "What did we decide?", 2.0, 3.0)
+    interloper = Utterance(2, "Lee", "What did we decide?", 2.0, 3.0)
+    assert addressed_question(question, "OpenMeet", wake) == "What did we decide?"
+    assert addressed_question(interloper, "OpenMeet", wake) is None
+
+
+def test_embedding_preserves_provider_index_order():
+    def provider(request):
+        data = json.loads(request.content)
+        assert data["model"] == "text-embedding-3-small"
+        assert data["dimensions"] == 1536
+        return httpx.Response(200, json={"data": [
+            {"index": 1, "embedding": [0.2] * 1536},
+            {"index": 0, "embedding": [0.1] * 1536},
+        ]})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(provider)) as client:
+            return await embed(client, "example-key", ["first", "second"])
+
+    vectors = asyncio.run(run())
+    assert [vector[0] for vector in vectors] == [0.1, 0.2]
+
+
+def test_summary_keeps_unspecified_action_owners_and_dates_empty():
+    summary = {"overview": "Discussed the launch.", "decisions": ["Ship Friday."],
+               "action_items": [{"task": "Update the release page.", "owner": None, "due": None}]}
+
+    def provider(request):
+        payload = json.loads(request.content)
+        assert "Sam: Ship Friday." in payload["messages"][1]["content"]
+        schema = payload["response_format"]["json_schema"]
+        assert schema["strict"]
+        assert schema["schema"]["$defs"]["ActionItem"]["additionalProperties"] is False
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(summary)}}]})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(provider)) as client:
+            return await summarize(client, "example-key", "gpt-5.4-mini", [{"speaker": "Sam", "text": "Ship Friday."}])
+
+    assert asyncio.run(run()).model_dump() == summary
+
+
+@pytest.mark.parametrize("use_knowledge", [False, True])
+def test_live_answers_scope_retrieval_and_voice_citations(use_knowledge):
+    async def run():
+        base_id = uuid4()
+        calls = []
+
+        async def retrieve(key, selected, question):
+            assert selected == base_id and question == "What retention applies?"
+            calls.append("retrieved")
+            return [{"filename": "Policy.pdf", "page": 3, "text": "Retain for thirty days."}]
+
+        async def answer(key, evidence):
+            if use_knowledge:
+                assert evidence["sources"][0]["text"] == "Retain for thirty days."
+                return "Retain it for thirty days. [S1] [S9]"
+            assert evidence["sources"] == []
+            return "I don't have that policy."
+
+        async def speak(key, text):
+            assert "[S" not in text
+            return b"voice"
+
+        async def save(session, delivery, question, text, sources):
+            assert delivery == "valid-delivery"
+            assert "[S9]" not in text
+            assert sources == ([{"id": "S1", "filename": "Policy.pdf", "page": 3}] if use_knowledge else [])
+
+        session = Session(
+            uuid4(), Platform.ZOOM, "OpenMeet", b"fixture", status=Status.LISTENING,
+            knowledge_id=base_id if use_knowledge else None,
+            latest_question="What retention applies?", question_delivery_id="valid-delivery",
+        )
+        replies = LiveReplies(answer, speak, retrieve=retrieve, save_answer=save)
+        replies.update(session, "example-key")
+        await replies.tasks[session.id]
+        assert session.answer_status == "ready"
+        assert session.clip and session.clip.data == b"voice"
+        assert calls == (["retrieved"] if use_knowledge else [])
+
+    asyncio.run(run())

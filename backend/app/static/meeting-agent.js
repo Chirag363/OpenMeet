@@ -1,0 +1,53 @@
+const audio = document.querySelector("audio");
+const audioPath = `${location.pathname}/audio`;
+const headers = { Authorization: `Bearer ${location.hash.slice(1)}` };
+const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+async function play(blob) {
+  const url = URL.createObjectURL(blob);
+  const finished = AbortSignal.timeout(50_000);
+  try {
+    audio.src = url;
+    return await new Promise((resolve) => {
+      const listeners = new AbortController();
+      const complete = (played) => {
+        listeners.abort();
+        resolve(played);
+      };
+      const options = { once: true, signal: listeners.signal };
+      audio.addEventListener("ended", () => complete(true), options);
+      audio.addEventListener("error", () => complete(false), options);
+      finished.addEventListener("abort", () => complete(false), options);
+      audio.play().catch(() => complete(false));
+    });
+  } finally {
+    audio.pause();
+    audio.removeAttribute("src");
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function deliverAudio() {
+  if (!location.hash) return;
+  while (true) {
+    try {
+      const response = await fetch(audioPath, { headers, signal: AbortSignal.timeout(5000) });
+      if ([401, 404, 410].includes(response.status)) return;
+      if (response.status === 200) {
+        const clipId = response.headers.get("OpenMeet-Clip-Id");
+        const played = await play(await response.blob());
+        await fetch(`${audioPath}/${encodeURIComponent(clipId)}`, {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ played }),
+          signal: AbortSignal.timeout(5000),
+        });
+      }
+    } catch {
+      // Each clip is handed out once so a lost response cannot replay it.
+    }
+    await wait(500);
+  }
+}
+
+void deliverAudio();

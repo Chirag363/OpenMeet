@@ -1,0 +1,130 @@
+import asyncio
+import logging
+import re
+from collections.abc import Awaitable, Callable
+from uuid import UUID
+
+from app.agent.answer import AnswerInput
+from .contracts import Status
+from .probe import Clip, Session
+
+
+Answer = Callable[[str, AnswerInput], Awaitable[str]]
+Speak = Callable[[str, str], Awaitable[bytes]]
+Retrieve = Callable[[str, UUID, str], Awaitable[list[dict]]]
+SaveAnswer = Callable[[Session, str, str, str, list], Awaitable[None]]
+logger = logging.getLogger("openmeet.replies")
+source_marker = re.compile(r"\[S([1-9][0-9]*)\]")
+
+
+class LiveReplies:
+    def __init__(
+        self, answer: Answer, speak: Speak, *, retrieve: Retrieve | None = None,
+        save_answer: SaveAnswer | None = None,
+    ):
+        self.answer = answer
+        self.speak = speak
+        self.retrieve = retrieve
+        self.save_answer = save_answer
+        self.tasks: dict[UUID, asyncio.Task[None]] = {}
+
+    def update(self, session: Session, api_key: str) -> None:
+        if session.status != Status.LISTENING:
+            self.cancel(session)
+            return
+        question_id = session.question_delivery_id
+        if (
+            not api_key or not session.latest_question or question_id is None
+            or question_id == session.attempted_question_id or session.id in self.tasks
+        ):
+            return
+        if session.clip:
+            session.clip.expire()
+            if session.clip.status in ("queued", "delivered"):
+                return
+
+        session.attempted_question_id = question_id
+        transcript = sorted(session.utterances, key=lambda item: item.start_seconds)
+        evidence: AnswerInput = {
+            "question": session.latest_question,
+            "transcript": transcript,
+            "previous_answer": session.answer,
+        }
+        session.answer_question = session.latest_question
+        session.answer = None
+        session.answer_sources = []
+        session.answer_status = "thinking"
+        session.clip = None
+        task = asyncio.create_task(self._reply(session, api_key, evidence, question_id))
+        self.tasks[session.id] = task
+        task.add_done_callback(lambda _: self.tasks.pop(session.id, None))
+
+    def cancel(self, session: Session) -> None:
+        task = self.tasks.get(session.id)
+        if task is not None and not task.done():
+            session.answer_status = "cancelled"
+            task.cancel()
+
+    async def shutdown(self) -> None:
+        tasks = tuple(self.tasks.values())
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def _reply(self, session: Session, api_key: str, evidence: AnswerInput, question_id: str) -> None:
+        sources = []
+        if session.knowledge_id and self.retrieve:
+            try:
+                sources = await self.retrieve(api_key, session.knowledge_id, evidence["question"])
+            except Exception as error:
+                logger.warning("Knowledge retrieval failed (%s)", type(error).__name__)
+                session.answer_status = "retrieval_failed"
+                return
+        evidence["sources"] = [
+            {"id": f"S{index}", "filename": item["filename"], "page": item["page"], "text": item["text"]}
+            for index, item in enumerate(sources, 1)
+        ]
+        try:
+            text = await self.answer(api_key, evidence)
+        except Exception as error:
+            logger.warning("Answer generation failed (%s)", type(error).__name__)
+            session.answer_status = "answer_failed"
+            return
+        if session.status != Status.LISTENING:
+            session.answer_status = "cancelled"
+            return
+        source_ids = {match.group(1) for match in source_marker.finditer(text)}
+        citations = [
+            {"id": item["id"], "filename": item["filename"], "page": item["page"]}
+            for index, item in enumerate(evidence["sources"], 1) if str(index) in source_ids
+        ]
+        spoken = source_marker.sub("", text).strip()
+        if not spoken:
+            session.answer_status = "answer_failed"
+            return
+        valid_labels = {item["id"] for item in citations}
+        text = source_marker.sub(lambda match: match[0] if f"S{match[1]}" in valid_labels else "", text).strip()
+        if self.save_answer:
+            try:
+                await self.save_answer(session, question_id, evidence["question"], text, citations)
+            except Exception as error:
+                logger.warning("Answer save failed (%s)", type(error).__name__)
+                session.answer_status = "answer_save_failed"
+                return
+        if session.status != Status.LISTENING:
+            session.answer_status = "cancelled"
+            return
+        session.answer = text
+        session.answer_sources = citations
+        session.answer_status = "preparing_audio"
+        try:
+            audio = await self.speak(api_key, spoken)
+        except Exception as error:
+            logger.warning("Voice generation failed (%s)", type(error).__name__)
+            session.answer_status = "audio_failed"
+            return
+        if session.status != Status.LISTENING:
+            session.answer_status = "cancelled"
+            return
+        session.clip = Clip(audio, media_type="audio/wav")
+        session.answer_status = "ready"

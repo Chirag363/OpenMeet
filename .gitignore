@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.openmeet/
+node_modules/
+.next/
+/frontend/next-env.d.ts
+*.tsbuildinfo

@@ -1,0 +1,267 @@
+import asyncio
+import hashlib
+import secrets
+import time
+from collections import deque
+from dataclasses import dataclass, field, replace
+from datetime import datetime
+from typing import TYPE_CHECKING
+from uuid import UUID, uuid4
+
+from .contracts import BotSpec, MeetingEvent, MeetingTransport, Platform, Status, StatusChange
+from .contracts import TransportError, Utterance
+from .conversation import addressed_question
+
+if TYPE_CHECKING:
+    from app.db.meetings import MeetingStore
+
+
+@dataclass
+class Clip:
+    data: bytes
+    media_type: str = "audio/mpeg"
+    id: UUID = field(default_factory=uuid4)
+    status: str = "queued"
+    expires_at: float = field(default_factory=lambda: time.monotonic() + 60)
+
+    def expire(self) -> None:
+        if self.status in ("queued", "delivered") and time.monotonic() >= self.expires_at:
+            self.data = b""
+            self.status = "expired"
+
+
+@dataclass
+class Session:
+    id: UUID
+    platform: Platform
+    name: str
+    url_digest: bytes
+    agent_token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
+    agent_token_digest: bytes = b""
+    knowledge_id: UUID | None = None
+    status: Status = Status.STARTING
+    bot_id: UUID | None = None
+    reason: str | None = None
+    updated_at: datetime | None = None
+    leave_requested: bool = False
+    leave_in_progress: bool = False
+    leave_accepted: bool = False
+    last_agent_poll: float | None = None
+    clip: Clip | None = None
+    utterances: deque[Utterance] = field(default_factory=lambda: deque(maxlen=300))
+    deliveries: deque[str] = field(default_factory=lambda: deque(maxlen=2048))
+    latest_question: str | None = None
+    latest_question_start: float = -1
+    question_delivery_id: str | None = None
+    attempted_question_id: str | None = None
+    answer_question: str | None = None
+    answer: str | None = None
+    answer_status: str | None = None
+    answer_sources: list[dict] = field(default_factory=list)
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
+
+    def __post_init__(self):
+        if not self.agent_token_digest:
+            self.agent_token_digest = hashlib.sha256(self.agent_token.encode()).digest()
+
+    def authenticates(self, token: str) -> bool:
+        return secrets.compare_digest(self.agent_token_digest, hashlib.sha256(token.encode()).digest())
+
+    @property
+    def agent_ready(self) -> bool:
+        return (
+            not self.status.terminal
+            and self.last_agent_poll is not None
+            and time.monotonic() - self.last_agent_poll < 10
+        )
+
+    def take_clip(self) -> tuple[UUID, bytes, str] | None:
+        self.last_agent_poll = time.monotonic()
+        if self.clip is None or self.status != Status.LISTENING:
+            return None
+        self.clip.expire()
+        if self.clip.status != "queued":
+            return None
+        audio = self.clip.data
+        self.clip.data = b""
+        self.clip.status = "delivered"
+        return self.clip.id, audio, self.clip.media_type
+
+    def apply(self, event: MeetingEvent) -> None:
+        if event.delivery_id in self.deliveries:
+            return
+        self.deliveries.append(event.delivery_id)
+        change = event.content
+        if isinstance(change, Utterance):
+            previous = self.utterances[-1] if self.utterances else None
+            self.utterances.append(change)
+            if not self.status.terminal and not self.leave_requested and change.start_seconds >= self.latest_question_start:
+                question = addressed_question(change, self.name, previous)
+                if question:
+                    self.latest_question = question
+                    self.latest_question_start = change.start_seconds
+                    self.question_delivery_id = event.delivery_id
+            return
+        self._apply_status(change)
+
+    def _apply_status(self, change: StatusChange) -> None:
+        if self.status.terminal or (self.updated_at is not None and change.occurred_at < self.updated_at):
+            return
+        self.updated_at = change.occurred_at
+        self.status = change.status
+        if self.leave_requested and not change.status.terminal:
+            self.status = Status.STOPPING
+        if change.reason is not None or not change.status.terminal:
+            self.reason = change.reason
+        if self.status != Status.LISTENING and self.clip and self.clip.status == "queued":
+            self.clip.data = b""
+            self.clip.status = "cancelled"
+
+
+class ActiveSessionError(Exception):
+    pass
+
+
+class TransportProbe:
+    """Keep one controlled transport test active per server process."""
+
+    def __init__(self, transport: MeetingTransport, public_url: str, store: "MeetingStore | None" = None):
+        self.transport = transport
+        self.public_url = public_url
+        self.store = store
+        self.sessions: dict[UUID, Session] = {}
+
+    async def restore(self):
+        if self.store is None:
+            return
+        active = await self.store.active()
+        if active:
+            session = await self.get(active["id"], remember=True)
+            if session and session.status == Status.STARTING:
+                session.status = Status.JOIN_UNCONFIRMED
+                session.reason = "provider_join_unconfirmed"
+                await self.store.save(session)
+
+    async def get(self, session_id: UUID, *, remember: bool = False) -> Session | None:
+        session = self.sessions.get(session_id)
+        if session or self.store is None:
+            return session
+        session = await self.store.load(session_id)
+        if session and remember:
+            return self.sessions.setdefault(session_id, session)
+        return session
+
+    async def start(
+        self, session_id: UUID, meeting_url: str, platform: Platform, name: str,
+        knowledge_id: UUID | None = None,
+    ) -> Session:
+        url_digest = hashlib.sha256(meeting_url.encode()).digest()
+        existing = await self.get(session_id) or self.sessions.get(session_id)
+        if existing is not None:
+            if existing.url_digest != url_digest or existing.name != name or existing.knowledge_id != knowledge_id:
+                raise ActiveSessionError("This session ID belongs to another request")
+            return existing
+        if any(not session.status.terminal for session in self.sessions.values()):
+            raise ActiveSessionError("Stop the active transport test before starting another")
+        if len(self.sessions) >= 8:
+            del self.sessions[next(iter(self.sessions))]
+
+        session = Session(session_id, platform, name, url_digest, knowledge_id=knowledge_id)
+        self.sessions[session_id] = session
+        if self.store:
+            try:
+                reserved = await self.store.reserve(session)
+            except Exception:
+                self.sessions.pop(session_id, None)
+                raise
+            if not reserved:
+                self.sessions.pop(session_id, None)
+                raise ActiveSessionError("Stop the active meeting before starting another")
+        spec = BotSpec(
+            session_id=session_id,
+            meeting_url=meeting_url,
+            platform=platform,
+            name=name,
+            transcript_url=f"{self.public_url}/transport/recall/transcript",
+            agent_url=f"{self.public_url}/transport/agent/{session_id}#{session.agent_token}",
+        )
+        try:
+            bot_id = await self.transport.join(spec)
+        except TransportError as error:
+            async with session.lock:
+                if session.status == Status.STARTING:
+                    session.status = Status.JOIN_UNCONFIRMED if error.uncertain else Status.FAILED
+                    session.reason = "provider_join_unconfirmed" if error.uncertain else "provider_join_rejected"
+                    if self.store:
+                        await self.store.save(session)
+        else:
+            async with session.lock:
+                if session.bot_id is None:
+                    session.bot_id = bot_id
+                if session.status == Status.STARTING:
+                    session.status = Status.JOINING
+                if self.store:
+                    await self.store.save(session)
+        return session
+
+    async def stop(self, session: Session) -> None:
+        async with session.lock:
+            if session.status.terminal or session.leave_in_progress or session.leave_accepted:
+                return
+            if session.bot_id is None:
+                raise ActiveSessionError("The provider has yet to confirm the bot ID")
+            previous_status = session.status
+            previous_updated_at = session.updated_at
+            if self.store:
+                await self.store.save(replace(session, status=Status.STOPPING, leave_requested=True))
+            session.leave_in_progress = True
+            session.leave_requested = True
+            session.status = Status.STOPPING
+            if session.clip and session.clip.status == "queued":
+                session.clip.data = b""
+                session.clip.status = "cancelled"
+        try:
+            await self.transport.leave(session.bot_id)
+        except TransportError as error:
+            async with session.lock:
+                if error.uncertain or session.status.terminal:
+                    return
+                if previous_status != Status.STOPPING and session.updated_at == previous_updated_at:
+                    session.leave_requested = False
+                    session.status = previous_status
+                    if self.store:
+                        await self.store.save(session)
+                raise
+        else:
+            async with session.lock:
+                session.leave_accepted = True
+                if self.store:
+                    await self.store.save(session)
+        finally:
+            session.leave_in_progress = False
+
+    async def receive(self, event: MeetingEvent) -> Session | None:
+        session = await self.get(event.session_id, remember=True) if event.session_id else None
+        if session is None:
+            session = next((item for item in self.sessions.values() if item.bot_id == event.bot_id), None)
+        if session is None and self.store:
+            row = await self.store.find_by_bot(event.bot_id)
+            session = await self.get(row["id"], remember=True) if row else None
+        if session is None:
+            return None
+        async with session.lock:
+            if session.bot_id not in (None, event.bot_id) or event.delivery_id in session.deliveries:
+                return None
+            if self.store:
+                next_state = replace(
+                    session, bot_id=event.bot_id, utterances=deque(session.utterances, maxlen=300),
+                    deliveries=deque(session.deliveries, maxlen=2048),
+                    clip=replace(session.clip) if session.clip else None,
+                )
+                next_state.apply(event)
+                finished = next_state.status.terminal and not session.status.terminal
+                if not await self.store.record(event, next_state, finished=finished):
+                    return None
+            session.bot_id = event.bot_id
+            session.apply(event)
+            return session

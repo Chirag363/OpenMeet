@@ -1,0 +1,69 @@
+x-backend: &backend
+  build: ./backend
+  init: true
+  environment:
+    OPENMEET_ADMIN_TOKEN: ${OPENMEET_ADMIN_TOKEN:?Set the operator token in .env}
+    OPENMEET_ENCRYPTION_KEY: ${OPENMEET_ENCRYPTION_KEY:?Set the encryption key in .env}
+    OPENMEET_PUBLIC_URL: ${OPENMEET_PUBLIC_URL:?Set the public HTTPS callback origin in .env}
+    OPENMEET_DATABASE_URL: host=db dbname=openmeet user=openmeet
+    OPENMEET_CREDENTIALS_FILE: /var/lib/openmeet/provider-keys.bin
+    OPENMEET_ENABLE_KNOWLEDGE: ${OPENMEET_ENABLE_KNOWLEDGE:-1}
+    PGPASSWORD: ${OPENMEET_DB_PASSWORD:?Set the database password in .env}
+    RECALL_REGION: ${RECALL_REGION:-us-west-2}
+    RECALL_API_KEY: ${RECALL_API_KEY:-}
+    RECALL_WEBHOOK_SECRET: ${RECALL_WEBHOOK_SECRET:-}
+    RECALL_LEGACY_LIFECYCLE_SECRET: ${RECALL_LEGACY_LIFECYCLE_SECRET:-}
+    OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    OPENMEET_CHAT_MODEL: ${OPENMEET_CHAT_MODEL:-gpt-5.4-mini}
+    OPENMEET_SPEECH_MODEL: ${OPENMEET_SPEECH_MODEL:-gpt-realtime-2.1-mini}
+  volumes:
+    - credentials:/var/lib/openmeet
+  depends_on:
+    db:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg18
+    environment:
+      POSTGRES_USER: openmeet
+      POSTGRES_DB: openmeet
+      POSTGRES_PASSWORD: ${OPENMEET_DB_PASSWORD:?Set the database password in .env}
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "openmeet", "-d", "openmeet"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+  api:
+    <<: *backend
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  worker:
+    <<: *backend
+    command: ["python", "-m", "app.worker"]
+  dashboard:
+    build: ./frontend
+    init: true
+    environment:
+      OPENMEET_BACKEND_URL: http://api:8000
+      OPENMEET_DASHBOARD_HTTPS: ${OPENMEET_DASHBOARD_HTTPS:-0}
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres:
+  credentials:

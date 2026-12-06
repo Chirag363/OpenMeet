@@ -15,25 +15,28 @@ async def enqueue(conn, kind: str, target_id: UUID, *, delay: int = 0):
     )
 
 
-async def claim(db):
+async def claim(db, kind: str):
     async with db.transaction() as conn:
         await conn.execute(
             """UPDATE jobs SET state = 'failed', error = 'Worker stopped before the job could finish',
                                lease_token = NULL, lease_until = NULL
-               WHERE state = 'running' AND lease_until <= now() AND attempts >= %s""", (MAX_ATTEMPTS,),
+               WHERE kind = %s AND state = 'running' AND lease_until <= now() AND attempts >= %s""",
+            (kind, MAX_ATTEMPTS),
         )
         return await (await conn.execute(
             """WITH ready AS (
-                   SELECT kind, target_id FROM jobs
-                   WHERE attempts < %s AND available_at <= now()
+                   SELECT kind, target_id,
+                          EXTRACT(EPOCH FROM (now() - GREATEST(available_at, lease_until)))::double precision AS queue_seconds
+                   FROM jobs
+                   WHERE kind = %s AND attempts < %s AND available_at <= now()
                          AND (state = 'queued' OR (state = 'running' AND lease_until <= now()))
                    ORDER BY available_at, target_id LIMIT 1 FOR UPDATE SKIP LOCKED
                )
                UPDATE jobs j SET state = 'running', attempts = j.attempts + 1,
                                  lease_until = now() + interval '4 minutes', lease_token = %s
                FROM ready WHERE j.kind = ready.kind AND j.target_id = ready.target_id
-               RETURNING j.kind, j.target_id, j.attempts, j.lease_token""",
-            (MAX_ATTEMPTS, uuid4()),
+               RETURNING j.kind, j.target_id, j.attempts, j.lease_token, ready.queue_seconds""",
+            (kind, MAX_ATTEMPTS, uuid4()),
         )).fetchone()
 
 

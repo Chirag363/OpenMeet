@@ -80,6 +80,8 @@ class RecallTransport:
             if bot_id is None:
                 matches = [item for item in record["results"]
                            if item.get("metadata", {}).get("openmeet_session_id") == str(session_id)]
+                if record.get("next"):
+                    raise ValueError("The provider returned an incomplete matching bot list")
                 if not matches:
                     return None
                 if len(matches) != 1:
@@ -95,6 +97,6 @@ class RecallTransport:
                         "id": record["id"], "metadata": {"openmeet_session_id": str(session_id)},
                     }}}, f"recovery-{delivery}", lifecycle=True,
                 )
-            return None
+            raise ValueError("The matching bot has no recognized status yet")
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
             raise TransportError from None

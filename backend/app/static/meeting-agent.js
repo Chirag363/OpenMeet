@@ -27,6 +27,23 @@ async function play(blob) {
   }
 }
 
+async function acknowledge(clipId, played) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const result = await fetch(`${audioPath}/${encodeURIComponent(clipId)}`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ played }),
+        signal: AbortSignal.timeout(2500),
+      });
+      if (result.ok || result.status < 500) return;
+    } catch {
+      // Retrying the acknowledgment does not replay the clip.
+    }
+    await wait(500);
+  }
+}
+
 async function deliverAudio() {
   if (!location.hash) return;
   while (true) {
@@ -36,12 +53,7 @@ async function deliverAudio() {
       if (response.status === 200) {
         const clipId = response.headers.get("OpenMeet-Clip-Id");
         const played = await play(await response.blob());
-        await fetch(`${audioPath}/${encodeURIComponent(clipId)}`, {
-          method: "POST",
-          headers: { ...headers, "Content-Type": "application/json" },
-          body: JSON.stringify({ played }),
-          signal: AbortSignal.timeout(5000),
-        });
+        if (clipId) await acknowledge(clipId, played);
       }
     } catch {
       // Each clip is handed out once so a lost response cannot replay it.

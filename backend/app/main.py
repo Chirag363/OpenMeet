@@ -1,3 +1,5 @@
+import asyncio
+import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -16,12 +18,34 @@ from .db.knowledge import KnowledgeStore
 from .db.meetings import MeetingStore
 from .db.postgres import Postgres
 from .knowledge.embeddings import embed
-from .meetings.contracts import MeetingTransport
+from .meetings.contracts import MeetingTransport, Status, TransportError
 from .meetings.probe import TransportProbe
 from .meetings.replies import LiveReplies
 from .providers.credentials import CredentialStore
 from .providers.openai_speech import synthesize
 from .providers.recall import RecallTransport
+
+
+logger = logging.getLogger(__name__)
+
+
+async def reconcile_meetings(probe, replies, keys):
+    delay = 5
+    while True:
+        await asyncio.sleep(delay)
+        session = next((item for item in probe.sessions.values() if not item.status.terminal), None)
+        if session is None or session.status not in (Status.JOIN_UNCONFIRMED, Status.STOPPING):
+            if session is not None and session.status == Status.LISTENING:
+                replies.update(session, keys.openai_key)
+            delay = 5
+            continue
+        try:
+            updated = await probe.recover(session)
+            if updated:
+                replies.update(updated, keys.openai_key)
+        except (TransportError, DatabaseError) as error:
+            logger.warning("Meeting reconciliation failed (%s)", type(error).__name__)
+        delay = min(delay * 2, 60) if session.status in (Status.JOIN_UNCONFIRMED, Status.STOPPING) else 5
 
 
 def create_app(
@@ -67,7 +91,7 @@ def create_app(
                 return await synthesize(key, app.state.speech_model, text)
 
             async def retrieve(key, knowledge_id, question):
-                if not await knowledge.ready(knowledge_id):
+                if not await knowledge.ready(knowledge_id, for_speech=True):
                     return []
                 vector, = await embed(client, key, [question[:2000]])
                 return await knowledge.search(knowledge_id, vector)
@@ -76,10 +100,19 @@ def create_app(
                 answer, speak,
                 retrieve=retrieve if knowledge else None,
                 save_answer=meeting_store.save_answer if meeting_store else None,
+                finish_question=meeting_store.finish_question if meeting_store else None,
             )
+            reconciliation = None
+            if app.state.probe is not None:
+                for session in app.state.probe.sessions.values():
+                    app.state.replies.update(session, keys.openai_key)
+                reconciliation = asyncio.create_task(reconcile_meetings(app.state.probe, app.state.replies, keys))
             try:
                 yield
             finally:
+                if reconciliation is not None:
+                    reconciliation.cancel()
+                    await asyncio.gather(reconciliation, return_exceptions=True)
                 await app.state.replies.shutdown()
 
     app = FastAPI(title="OpenMeet", lifespan=lifespan, redirect_slashes=False)

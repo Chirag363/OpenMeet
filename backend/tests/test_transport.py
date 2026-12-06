@@ -49,6 +49,9 @@ class FakeTransport:
     async def leave(self, bot_id):
         self.leaves.append(bot_id)
 
+    async def recover(self, session_id, bot_id):
+        return None
+
 
 def send_event(
     client, stream, delivery_id, event, *, age=0, legacy=False, valid=True,

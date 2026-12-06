@@ -1,11 +1,14 @@
 from collections import deque
+from datetime import datetime
 from uuid import UUID
 
 from psycopg.errors import UniqueViolation
 from psycopg.types.json import Jsonb
 
 from app.meetings.contracts import MeetingEvent, Platform, Status, Utterance
+from app.meetings.probe import ActiveSessionError, Session
 from .jobs import enqueue
+from .knowledge import KnowledgeStore
 
 
 class MeetingStore:
@@ -14,12 +17,16 @@ class MeetingStore:
 
     async def reserve(self, session) -> bool:
         async with self.db.transaction() as conn:
+            if session.knowledge_id is not None:
+                await conn.execute("SELECT id FROM knowledge_bases WHERE id = %s FOR SHARE", (session.knowledge_id,))
+                if not await KnowledgeStore.has_indexed_documents(conn, session.knowledge_id, for_speech=True):
+                    raise ActiveSessionError("Select a base approved for spoken answers with indexed documents")
             try:
                 await conn.execute(
-                    """INSERT INTO meetings (id, platform, name, url_digest, agent_token_digest, status, knowledge_id)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                    """INSERT INTO meetings (id, platform, name, url_digest, agent_token_digest, status, knowledge_id, created_at)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
                     (session.id, session.platform.value, session.name, session.url_digest,
-                     session.agent_token_digest, session.status.value, session.knowledge_id),
+                     session.agent_token_digest, session.status.value, session.knowledge_id, session.created_at),
                 )
             except UniqueViolation:
                 await conn.rollback()
@@ -44,8 +51,6 @@ class MeetingStore:
             return await (await conn.execute("SELECT id FROM meetings WHERE provider_id = %s", (bot_id,))).fetchone()
 
     async def load(self, meeting_id: UUID):
-        from app.meetings.probe import Session
-
         async with self.db.transaction() as conn:
             row = await (await conn.execute("SELECT * FROM meetings WHERE id = %s", (meeting_id,))).fetchone()
             if row is None:
@@ -60,25 +65,46 @@ class MeetingStore:
                    WHERE meeting_id = %s ORDER BY created_at DESC LIMIT 1""",
                 (meeting_id,),
             )).fetchone()
+            questions = await (await conn.execute(
+                """SELECT DISTINCT ON (q.state = 'skipped_busy') q.delivery_id, q.question, q.state,
+                          q.received_at, u.start_seconds
+                   FROM meeting_questions q JOIN utterances u USING (meeting_id, delivery_id)
+                   WHERE q.meeting_id = %s
+                   ORDER BY (q.state = 'skipped_busy'), u.start_seconds DESC, q.received_at DESC""",
+                (meeting_id,),
+            )).fetchall()
+        latest = next((item for item in questions if item["state"] != "skipped_busy"), None)
+        skipped = next((item for item in questions if item["state"] == "skipped_busy"), None)
+        pending = latest is not None and latest["state"] == "pending"
+        answer_status = "saved" if answer else None
+        if latest and latest["state"] in ("pending", "failed", "interrupted"):
+            answer_status = {"pending": "pending", "failed": "answer_failed", "interrupted": "interrupted"}[latest["state"]]
         return Session(
             id=row["id"], platform=Platform(row["platform"]), name=row["name"],
             url_digest=row["url_digest"], agent_token="", agent_token_digest=row["agent_token_digest"],
-            status=Status(row["status"]), bot_id=row["provider_id"], reason=row["reason"],
+            status=Status(row["status"]), bot_id=row["provider_id"], reason=row["reason"], created_at=row["created_at"],
             updated_at=row["provider_updated_at"], leave_requested=row["leave_requested"],
             leave_accepted=row["leave_accepted"], knowledge_id=row["knowledge_id"],
             utterances=deque((Utterance(**item) for item in reversed(transcript)), maxlen=300),
-            latest_question=answer["question"] if answer else None,
+            latest_question=latest["question"] if latest else (answer["question"] if answer else None),
+            latest_question_start=latest["start_seconds"] if latest else -1,
+            question_delivery_id=latest["delivery_id"] if pending else None,
+            question_received_at=latest["received_at"] if pending else None,
+            skipped_question=skipped["question"] if skipped else None,
             answer_question=answer["question"] if answer else None,
             answer=answer["answer"] if answer else None,
             answer_sources=answer["sources"] if answer else [],
-            answer_status="saved" if answer else None,
+            answer_status=answer_status,
         )
 
     async def save(self, session):
         async with self.db.transaction() as conn:
             await self._write_state(conn, session)
 
-    async def record(self, event: MeetingEvent, session, *, finished: bool) -> bool:
+    async def record(
+        self, event: MeetingEvent, session: Session, *, finished: bool,
+        question: tuple[str, str] | None, received_at: datetime,
+    ) -> bool:
         async with self.db.transaction() as conn:
             result = await conn.execute(
                 """INSERT INTO meeting_events (meeting_id, delivery_id) VALUES (%s, %s)
@@ -94,6 +120,17 @@ class MeetingStore:
                        VALUES (%s, %s, %s, %s, %s, %s, %s)""",
                     (session.id, event.delivery_id, utterance.speaker_id, utterance.speaker, utterance.text,
                      utterance.start_seconds, utterance.end_seconds),
+                )
+                if question:
+                    await conn.execute(
+                        """INSERT INTO meeting_questions (meeting_id, delivery_id, question, state, received_at)
+                           VALUES (%s, %s, %s, %s, %s)""",
+                        (session.id, event.delivery_id, *question, received_at),
+                    )
+            if finished:
+                await conn.execute(
+                    "UPDATE meeting_questions SET state = 'interrupted' WHERE meeting_id = %s AND state = 'pending'",
+                    (session.id,),
                 )
             if session.status.terminal and (finished or isinstance(event.content, Utterance)):
                 await self._queue_summary(conn, session.id)
@@ -115,6 +152,19 @@ class MeetingStore:
                    VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING""",
                 (session.id, event_id, question, answer, Jsonb(sources)),
             )
+            await self._finish_question(conn, session.id, event_id, "answered")
+
+    async def finish_question(self, session, event_id: str, state: str):
+        async with self.db.transaction() as conn:
+            await self._finish_question(conn, session.id, event_id, state)
+
+    @staticmethod
+    async def _finish_question(conn, meeting_id, event_id, state):
+        await conn.execute(
+            """UPDATE meeting_questions SET state = %s
+               WHERE meeting_id = %s AND delivery_id = %s AND state = 'pending'""",
+            (state, meeting_id, event_id),
+        )
 
     async def archive(self, meeting_id: UUID):
         async with self.db.transaction() as conn:

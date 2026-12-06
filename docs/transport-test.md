@@ -1,44 +1,44 @@
-# Meeting transport test
+# Live transport verification
 
-This guide exercises bot admission, live English transcripts, question detection, audio playback, and leaving. OpenMeet hosts the API and the playback page. Recall.ai runs the meeting participant. The transport uses Recall's zero-data-retention configuration. The [Compose stack](../README.md) persists transcripts and session state in PostgreSQL. Leave the database URL empty for a temporary in-memory test. An in-memory server restart clears its session records. To end a bot that remains in a call, use the Recall dashboard. Automatic leave timeouts also apply.
+Use a test workspace and meetings you control. A passing mocked test or provider connection check cannot establish whether real participants hear the bot. Record the OpenMeet revision, Recall region, platform, host account relationship, and result for each controlled call. Use synthetic meeting content and a second participant to confirm playback.
 
-## Run locally
+## Before the call
 
-1. Set up a public HTTPS origin that forwards to local port 8000. The webhook and playback routes under `/transport` must be reachable from Recall.
-2. With Python 3.12 or higher and uv installed, copy `.env.example` to `.env` at the repository root. Set `OPENMEET_PUBLIC_URL` to the HTTPS origin and set a randomly generated operator token of at least 32 characters. Add a Recall API key, workspace webhook verification secret, and their matching Recall region. Use a dedicated test workspace. If the lifecycle endpoint uses a separate legacy signing secret, set `RECALL_LEGACY_LIFECYCLE_SECRET` as well.
-3. Run the backend.
+- [Start OpenMeet](../README.md#quick-start) and configure Recall and OpenAI. For archive and knowledge checks, also start PostgreSQL and the worker. An API started without a database supports a temporary transport check and loses its state on restart.
+- Configure the [public callback routes](operations.md#public-callbacks) and the Recall lifecycle subscription. OpenMeet registers the real-time transcript callback when it creates a bot. [Recall real-time transcription](https://docs.recall.ai/docs/bot-real-time-transcription)
+- Use a Google Meet call link on `meet.google.com` or a Zoom join or personal-room link on `zoom.us` or a subdomain. Start with a call hosted by an account you control. Verify externally hosted Zoom calls separately if they are part of your use case. [Zoom developer authorization reference](https://developers.zoom.us/docs/meeting-sdk/auth/obf/)
 
-   ```sh
-   cd backend
-   uv sync
-   uv run --env-file ../.env uvicorn app.main:app --no-access-log
-   ```
+## Meeting-only check
 
-4. In the Recall dashboard, subscribe the HTTPS endpoint `/transport/recall/lifecycle` to bot status events. The adapter registers the transcript callback when it creates a bot.
+Run once on Google Meet and once on Zoom with **Meeting conversation only** selected.
 
-## Run a controlled call
+1. Join through the dashboard or run `./bin/openmeet join` from the repository root. Save the session ID. Admit the named bot and grant any capture permissions required for the call.
+2. Confirm the dashboard reaches **Listening** and shows **Audio connected**, or confirm `status: listening` and `agent_ready: true` in `./bin/openmeet --json status`.
+3. Say a synthetic decision, such as “We agreed to ship the sample on Friday.” Ask “OpenMeet, when did we agree to ship?” Use the chosen bot name if you changed it. Confirm that speech becomes transcript text, the answer matches the discussion, and another participant hears it. The agent's playback acknowledgment alone is insufficient.
+4. Leave from the dashboard or run `./bin/openmeet leave`. Confirm the bot leaves the call and OpenMeet reaches a terminal state. If PostgreSQL and the worker are configured, inspect the summary, decisions, and action items and download the full transcript. Check that the downloaded transcript includes the beginning and end of the call.
 
-Use the OpenMeet dashboard for a complete voice answer, or use the operator token to authorize requests under `/transport/sessions` in the API explorer at `http://127.0.0.1:8000/docs` to test the transport with your own audio. Generate a fresh session UUID for each manual call (for example, run `uuidgen`).
+## Knowledge and failure checks
 
-1. Send `PUT /transport/sessions/{session_id}` with a JSON body containing `meeting_url` and optional `bot_name`. Keep that session ID for retries. Start with a meeting you control and admit the named assistant when prompted.
-2. Read `GET /transport/sessions/{session_id}`. Wait for `status: listening` and `agent_ready: true`. Say “OpenMeet, what did we decide?” and verify the transcript and `latest_question` appear. If testing with a custom name, address that name.
-3. Play a short MP3 you own from the host. In the shell, set `OPENMEET_ADMIN_TOKEN` and `OPENMEET_SESSION_ID` to the values for this test.
+| Scenario | What to verify |
+| --- | --- |
+| Index and attach a base | Upload a short synthetic document. Wait for **Ready**. The base becomes selectable for joins only after **Allow spoken answers**. Ask a document question and compare the answer and citation with the source. Ask an unsupported question and check that the bot expresses uncertainty. |
+| Admission denied | Use a new call and deny the bot. Confirm the reason is visible and the meeting reaches a state that lets the operator start another call. |
+| Uncertain join | Keep the original session ID. Use **Check bot status** or `status --recover` before submitting again. A later matching bot should be reconciled to that session. The dashboard release control requires a fresh lookup with no matching bot. [Recovery procedure](operations.md#troubleshooting) |
+| Missed terminal callback | In an isolated test, verify that an accepted leave still reaches a terminal state when the API can query Recall. Summary generation is a separate worker check. |
+| API restart | With PostgreSQL configured, check that the meeting remains visible and pending questions either resume within their useful window or show **Answer interrupted**. Previously handed-out audio must not replay. |
+| Concurrent jobs | Start indexing a test document and end a controlled call with a transcript. Check worker logs for both job types and verify the summary can finish while indexing is still in progress. |
 
-   ```sh
-   curl --fail-with-body -X POST \
-     -H "Authorization: Bearer ${OPENMEET_ADMIN_TOKEN}" \
-     -H "Content-Type: audio/mpeg" --data-binary @response.mp3 \
-     "http://127.0.0.1:8000/transport/sessions/${OPENMEET_SESSION_ID}/audio"
-   ```
+End any leftover bots from the provider dashboard. Do not assume that restarting a temporary OpenMeet process stops a remote bot.
 
-   Confirm someone in the meeting hears the audio. The session reports `played` when the playback page finishes. If the response is interrupted or lost, upload a new clip after the previous one expires or fails.
-4. Send `POST /transport/sessions/{session_id}/stop` and confirm that the bot leaves and the final status is `ended`. Repeat for the other platform. Use a separate fresh meeting to test what happens if the host denies admission.
+## Isolate audio playback
 
-Zoom settings can control guest admission and permission to capture transcripts. Support for externally hosted Zoom meetings needs its own test with the configured Zoom authorization. For an unconfirmed join, choose **Check bot status** in OpenMeet to look up the original session in Recall. Check the provider dashboard if the status remains unknown.
-
-## Local automated checks
+To check playback separately from model generation, use a controlled call without an answer in progress. Wait for `listening` and `agent_ready: true`. Set `OPENMEET_ADMIN_TOKEN` and `OPENMEET_SESSION_ID` in the shell. With a short MP3 you own named `response.mp3`, submit a clip to the private API:
 
 ```sh
-cd backend
-uv run pytest -q
+printf 'Authorization: Bearer %s\n' "$OPENMEET_ADMIN_TOKEN" | \
+  curl --fail-with-body -X POST --header @- -H 'Content-Type: audio/mpeg' \
+  --data-binary @response.mp3 \
+  "http://127.0.0.1:8000/transport/sessions/${OPENMEET_SESSION_ID}/audio"
 ```
+
+Confirm another participant hears the clip. A `played` status means the playback page acknowledged completion. If delivery is uncertain, check the call before sending a replacement clip. See the [local checks](../CONTRIBUTING.md#run-checks) for tests using fake providers and disposable storage.

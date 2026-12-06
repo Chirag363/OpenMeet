@@ -11,26 +11,42 @@ class KnowledgeStore:
     async def list_bases(self):
         async with self.db.transaction() as conn:
             return await (await conn.execute(
-                """SELECT k.id, k.name, count(d.id)::int AS document_count,
-                          count(d.id) FILTER (WHERE j.state = 'done')::int AS ready_count
+                """SELECT k.id, k.name, k.allow_spoken_answers, count(d.id)::int AS document_count,
+                          count(d.id) FILTER (WHERE j.state = 'done')::int AS ready_count,
+                          count(d.id) FILTER (WHERE j.state IN ('queued', 'running'))::int AS pending_count
                    FROM knowledge_bases k LEFT JOIN documents d ON d.knowledge_id = k.id
                    LEFT JOIN jobs j ON j.kind = 'index_document' AND j.target_id = d.id
                    GROUP BY k.id ORDER BY k.created_at DESC"""
             )).fetchall()
 
-    async def create_base(self, name: str):
+    async def create_base(self, name: str, allow_spoken_answers: bool = False):
         async with self.db.transaction() as conn:
             return await (await conn.execute(
-                "INSERT INTO knowledge_bases (name) VALUES (%s) RETURNING id, name", (name,),
+                """INSERT INTO knowledge_bases (name, allow_spoken_answers) VALUES (%s, %s)
+                   RETURNING id, name, allow_spoken_answers""", (name, allow_spoken_answers),
             )).fetchone()
 
-    async def ready(self, knowledge_id: UUID) -> bool:
+    async def ready(self, knowledge_id: UUID, *, for_speech: bool = False) -> bool:
         async with self.db.transaction() as conn:
-            row = await (await conn.execute(
-                """SELECT 1 FROM document_chunks c JOIN documents d ON c.document_id = d.id
-                   WHERE d.knowledge_id = %s LIMIT 1""", (knowledge_id,),
-            )).fetchone()
-            return row is not None
+            return await self.has_indexed_documents(conn, knowledge_id, for_speech=for_speech)
+
+    @staticmethod
+    async def has_indexed_documents(conn, knowledge_id: UUID, *, for_speech: bool = False) -> bool:
+        row = await (await conn.execute(
+            """SELECT 1 FROM document_chunks c JOIN documents d ON c.document_id = d.id
+               JOIN knowledge_bases k ON k.id = d.knowledge_id
+               WHERE k.id = %s AND (NOT %s OR k.allow_spoken_answers) LIMIT 1""", (knowledge_id, for_speech),
+        )).fetchone()
+        return row is not None
+
+    async def set_spoken_answers(self, knowledge_id: UUID, allowed: bool):
+        async with self.db.transaction() as conn:
+            await conn.execute("SELECT id FROM knowledge_bases WHERE id = %s FOR UPDATE", (knowledge_id,))
+            if await self.in_use(conn, knowledge_id):
+                return None
+            return (await conn.execute(
+                "UPDATE knowledge_bases SET allow_spoken_answers = %s WHERE id = %s", (allowed, knowledge_id),
+            )).rowcount
 
     async def upload(self, knowledge_id: UUID, filename: str, contents: bytes):
         async with self.db.transaction() as conn:
@@ -54,17 +70,20 @@ class KnowledgeStore:
     async def delete_base(self, knowledge_id: UUID):
         async with self.db.transaction() as conn:
             await conn.execute("SELECT id FROM knowledge_bases WHERE id = %s FOR UPDATE", (knowledge_id,))
-            in_use = await (await conn.execute(
-                """SELECT 1 FROM meetings WHERE knowledge_id = %s AND status NOT IN ('ended', 'failed')""",
-                (knowledge_id,),
-            )).fetchone()
-            if in_use:
+            if await self.in_use(conn, knowledge_id):
                 return None
             await conn.execute(
                 """DELETE FROM jobs WHERE kind = 'index_document'
                    AND target_id IN (SELECT id FROM documents WHERE knowledge_id = %s)""", (knowledge_id,),
             )
             return (await conn.execute("DELETE FROM knowledge_bases WHERE id = %s", (knowledge_id,))).rowcount
+
+    @staticmethod
+    async def in_use(conn, knowledge_id: UUID):
+        return await (await conn.execute(
+            "SELECT 1 FROM meetings WHERE knowledge_id = %s AND status NOT IN ('ended', 'failed')",
+            (knowledge_id,),
+        )).fetchone() is not None
 
     async def delete_document(self, knowledge_id: UUID, document_id: UUID):
         async with self.db.transaction() as conn:

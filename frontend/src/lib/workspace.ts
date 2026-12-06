@@ -1,4 +1,7 @@
-export type KnowledgeBase = { id: string; name: string; document_count: number; ready_count: number };
+export type KnowledgeBase = {
+  id: string; name: string; document_count: number; ready_count: number; pending_count: number;
+  allow_spoken_answers: boolean;
+};
 export type Document = { id: string; filename: string; status: string; error: string | null };
 export type Source = { id: string; filename: string; page: number | null };
 export type Summary = {

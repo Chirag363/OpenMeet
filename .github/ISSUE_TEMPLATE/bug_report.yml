@@ -1,0 +1,40 @@
+name: Bug report
+description: Report something that is not working
+labels: [bug]
+body:
+  - type: input
+    id: revision
+    attributes:
+      label: Revision
+      description: Commit hash or release you are running.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install method
+      options: [Compose, Native]
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: OS and meeting provider (Google Meet or Zoom).
+  - type: input
+    id: status
+    attributes:
+      label: Meeting status
+      description: Status shown in the dashboard when the problem occurred.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Redact API keys, signing secrets, meeting links, and participant data.
+      render: shell

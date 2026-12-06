@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Knowledge } from "../components/knowledge";
 import { api, ApiError, type KnowledgeBase, type Source, type Summary } from "../lib/workspace";
 
@@ -17,8 +17,12 @@ type TranscriptTurn = { speaker_id: number; speaker: string | null; text: string
 type Session = SessionItem & {
   reason: string | null;
   agent_ready: boolean;
+  provider_bot_id: string | null;
+  leave_accepted: boolean;
+  can_release_join: boolean;
   playback: string | null;
   latest_question: string | null;
+  skipped_question: string | null;
   answer_question: string | null;
   answer: string | null;
   answer_status: string | null;
@@ -36,8 +40,9 @@ const labels: Record<string, string> = {
   capture_denied: "Capture denied", stopping: "Leaving", ended: "Ended", failed: "Failed",
   thinking: "Preparing an answer", preparing_audio: "Generating voice", ready: "Answer ready",
   answer_failed: "Answer generation failed", audio_failed: "Voice generation failed",
-  cancelled: "Cancelled", queued: "Voice queued", delivered: "Playing",
-  played: "Voice played", expired: "Playback expired", saved: "Saved answer",
+  pending: "Waiting to answer", interrupted: "Answer interrupted",
+  cancelled: "Cancelled", queued: "Voice queued", delivered: "Sent to playback agent",
+  played: "Playback agent confirmed", expired: "Playback unconfirmed", saved: "Saved answer",
   retrieval_failed: "Could not search the attached knowledge base",
   answer_save_failed: "Could not save the answer",
 };
@@ -48,6 +53,15 @@ const nameForTime = (seconds: number) => {
   const whole = Math.floor(seconds);
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 };
+
+function replyLabel(session: Session, openaiConfigured: boolean) {
+  const status = session.answer_status;
+  if (status === "interrupted") return label(status);
+  if (!openaiConfigured && (status === "pending" || !status)) return "Set up OpenAI to answer questions";
+  if (status === "pending") return label(status);
+  if (session.playback === "failed") return "Playback failed";
+  return label(session.playback) || label(status) || "Waiting for the answer";
+}
 
 export default function Dashboard() {
   const [view, setView] = useState<"meetings" | "knowledge" | "settings">("meetings");
@@ -60,16 +74,33 @@ export default function Dashboard() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const joinAttempt = useRef<{ id: string; payload: string } | null>(null);
   const signedIn = settings !== null;
   const knowledgeAvailable = settings?.knowledge_available === true;
+  const indexing = bases.some((base) => base.pending_count > 0);
   const reloadBases = useCallback(async () => {
     setBases(await api<KnowledgeBase[]>("knowledge"));
   }, []);
 
   useEffect(() => {
-    if (!signedIn || !knowledgeAvailable) return;
-    void reloadBases().catch((failure: Error) => setError(failure.message));
-  }, [signedIn, knowledgeAvailable, reloadBases]);
+    if (!signedIn || !knowledgeAvailable || view !== "meetings") return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function refreshBases() {
+      try {
+        const data = await api<KnowledgeBase[]>("knowledge");
+        if (!active) return;
+        setBases(data);
+        if (!data.some((base) => base.pending_count > 0)) return;
+      } catch (failure) {
+        if (!active) return;
+        setError(failure instanceof Error ? failure.message : "Could not load knowledge bases");
+      }
+      timer = setTimeout(refreshBases, 5000);
+    }
+    void refreshBases();
+    return () => { active = false; clearTimeout(timer); };
+  }, [signedIn, knowledgeAvailable, view]);
 
   useEffect(() => {
     let active = true;
@@ -86,14 +117,26 @@ export default function Dashboard() {
   useEffect(() => {
     if (!signedIn) return;
     let active = true;
-    void api<SessionItem[]>("sessions").then((data) => {
-      if (!active) return;
-      setSessions(data);
-      setSelected((current) => current || data[0]?.id || "");
-    }).catch((failure: Error) => {
-      if (active) setError(failure.message);
-    });
-    return () => { active = false; };
+    let timer: ReturnType<typeof setTimeout>;
+    async function refreshList() {
+      try {
+        const data = await api<SessionItem[]>("sessions");
+        if (!active) return;
+        setSessions(data);
+        setSelected((current) => current || data[0]?.id || "");
+      } catch (failure) {
+        if (!active) return;
+        if (failure instanceof ApiError && failure.status === 401) {
+          setSettings(null); setSessions([]); setSelected(""); setMeeting(null); setBases([]);
+          joinAttempt.current = null;
+          return;
+        }
+        setError(failure instanceof Error ? failure.message : "Could not load meeting history");
+      }
+      timer = setTimeout(refreshList, 5000);
+    }
+    void refreshList();
+    return () => { active = false; clearTimeout(timer); };
   }, [signedIn]);
 
   useEffect(() => {
@@ -177,14 +220,18 @@ export default function Dashboard() {
     event.preventDefault();
     const form = event.currentTarget;
     const values = new FormData(form);
-    const sessionId = crypto.randomUUID();
+    const valuesByName = Object.fromEntries(values);
+    const request = { ...valuesByName, knowledge_id: valuesByName.knowledge_id || null };
+    const payload = JSON.stringify(request);
+    const previous = joinAttempt.current;
+    const attempt = previous?.payload === payload ? previous : { id: crypto.randomUUID(), payload };
+    joinAttempt.current = attempt;
     void perform("join", async () => {
-      const valuesByName = Object.fromEntries(values);
-      const current = await api<Session>(`sessions/${sessionId}`, "PUT", {
-        ...valuesByName, knowledge_id: valuesByName.knowledge_id || null,
-      });
+      const current = await api<Session>(`sessions/${attempt.id}`, "PUT", request);
+      joinAttempt.current = null;
       setSessions((items) => [
-        { id: current.id, platform: current.platform, status: current.status, name: current.name }, ...items,
+        { id: current.id, platform: current.platform, status: current.status, name: current.name },
+        ...items.filter((item) => item.id !== current.id),
       ]);
       setSelected(current.id);
       setMeeting(current);
@@ -214,6 +261,7 @@ export default function Dashboard() {
         <div className="brand"><span className="brand-mark" aria-hidden="true">O</span><h1>OpenMeet</h1></div>
         {settings && <button className="secondary" disabled={!!busy} onClick={() => void perform("logout", async () => {
           await api("logout", "POST");
+          joinAttempt.current = null;
           setSettings(null); setSessions([]); setSelected(""); setMeeting(null); setView("meetings"); setBases([]);
         })}>Sign out</button>}
       </header>
@@ -283,8 +331,11 @@ export default function Dashboard() {
                 <label>Bot name<input name="bot_name" defaultValue="OpenMeet" maxLength={60} required /></label>
                 {knowledgeAvailable && <label>Context<select name="knowledge_id">
                   <option value="">Meeting conversation only</option>
-                  {bases.filter((item) => item.ready_count > 0).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  {bases.filter((item) => item.allow_spoken_answers && item.ready_count > 0).map((item) => (
+                    <option key={item.id} value={item.id}>{item.name} (spoken answers)</option>
+                  ))}
                 </select></label>}
+                {knowledgeAvailable && <p className="muted compact">Everyone in the call can hear answers from an attached base.{indexing && " Documents are still indexing."}</p>}
                 <button disabled={!!busy || active || !settings.recall_configured}>{busy === "join" ? "Joining…" : "Join meeting"}</button>
               </form>
               {!settings.recall_configured && <p className="muted">Set up Recall in Settings to join a meeting.</p>}
@@ -311,28 +362,41 @@ export default function Dashboard() {
               {!current ? <p className="muted">Join a meeting to see its transcript and answers.</p> : (
                 <>
                   <div className="meeting-controls">
-                    <p>{attachedBase?.name || "Meeting conversation only"}{current.agent_ready && " · Audio connected"}</p>
-                    {!terminal(current.status) && <button className="secondary" disabled={!!busy || current.status === "starting"}
+                    <p>{attachedBase?.name || "Meeting conversation only"}{attachedBase && !attachedBase.allow_spoken_answers && " · Spoken answers disabled"}{current.agent_ready && " · Audio connected"}</p>
+                    {!terminal(current.status) && <button className="secondary" disabled={!!busy || !current.provider_bot_id || current.leave_accepted}
                       onClick={() => void perform("stop", async () => {
                         setMeeting(await api<Session>(`sessions/${current.id}/stop`, "POST"));
                       })}>Leave meeting</button>}
                   </div>
-                  {!terminal(current.status) && !current.agent_ready && <button className="secondary" disabled={!!busy}
+                  {!terminal(current.status) && <button className="secondary" disabled={!!busy || current.status === "starting"}
                     onClick={() => void perform("recover", async () => {
                       setMeeting(await api<Session>(`sessions/${current.id}/recover`, "POST"));
                     })}>Check bot status</button>}
-                  {current.reason && <p className="muted">{current.reason.replaceAll("_", " ")}</p>}
+                  {current.leave_accepted && !terminal(current.status) && <p className="muted">Recall accepted the leave request. Waiting for confirmation that the bot left.</p>}
+                  {current.can_release_join && <button className="secondary danger" disabled={!!busy} onClick={() => {
+                    if (window.confirm("Check your Recall workspace first. Release this slot only if no matching bot exists. A remote bot could still appear later.")) {
+                      void perform("release", async () => {
+                        const updated = await api<Session>(`sessions/${current.id}/release-join`, "POST");
+                        setMeeting(updated);
+                        setSessions((items) => items.map((item) => item.id === updated.id ? updated : item));
+                      });
+                    }
+                  }}>Release meeting slot</button>}
+                  {current.reason && <p className="muted">{current.reason === "join_released_by_operator"
+                    ? "Meeting slot released after Recall lookup found no matching bot."
+                    : current.reason.replaceAll("_", " ")}</p>}
                   {current.latest_question && <div className="answer">
-                    <h3>{current.answer_question || current.latest_question}</h3>
+                    <h3>{current.latest_question}</h3>
+                    {current.answer && current.answer_question !== current.latest_question && <p className="muted">Previous answer to “{current.answer_question}”</p>}
                     {current.answer && <p>{current.answer}</p>}
                     {!!current.answer_sources?.length && <ul className="sources" aria-label="Sources">
                       {current.answer_sources.map((source) => <li key={source.id}>
                         [{source.id}] {source.filename}{source.page ? `, page ${source.page}` : ""}
                       </li>)}
                     </ul>}
-                    <p className="muted" role="status">{label(current.playback) || label(current.answer_status) ||
-                      (settings.openai_configured ? "Waiting for the answer" : "Set up OpenAI to answer questions")}</p>
+                    <p className="muted" role="status">{replyLabel(current, settings.openai_configured)}</p>
                   </div>}
+                  {current.skipped_question && <p className="muted">Last question skipped while busy: “{current.skipped_question}”</p>}
                   {terminal(current.status) && settings.database_configured && <section className="summary">
                     <div className="heading"><h3>Meeting summary</h3>
                       {current.summary_status === "failed" && <button className="secondary" disabled={!!busy || !settings.openai_configured}
@@ -342,6 +406,7 @@ export default function Dashboard() {
                         })}>Retry summary</button>}
                     </div>
                     {current.summary && <>
+                      {current.summary_status !== "done" && <p className="muted">Previous version</p>}
                       <p>{current.summary.overview}</p>
                       <h4>Decisions</h4>
                       {current.summary.decisions.length ? <ul>{current.summary.decisions.map((decision, index) => <li key={index}>{decision}</li>)}</ul> :

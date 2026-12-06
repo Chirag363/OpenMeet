@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Operate an existing OpenMeet installation from a terminal."""
+
+import argparse
+import getpass
+import http.client
+import json
+import os
+import sys
+import warnings
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from uuid import UUID, uuid4
+
+
+TERMINAL = {"ended", "failed"}
+STATUS_FIELDS = (
+    "id", "name", "platform", "status", "reason", "provider_bot_id", "agent_ready",
+    "leave_accepted", "can_release_join", "knowledge_id", "summary_status",
+)
+
+
+class CliError(Exception):
+    pass
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def api_origin(value):
+    try:
+        if "\\" in value or any(char.isspace() or not char.isprintable() for char in value):
+            raise ValueError
+        url = urlsplit(value)
+        if (not url.hostname or url.username is not None or url.path not in ("", "/")
+                or url.query or url.fragment or url.port == 0):
+            raise ValueError
+        if url.scheme == "https" or (url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1", "::1"}):
+            return f"{url.scheme}://{url.netloc}"
+    except ValueError:
+        pass
+    raise CliError("Use an HTTPS API origin or a local HTTP origin such as http://127.0.0.1:8000.")
+
+
+def hidden_input(prompt):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        try:
+            return getpass.getpass(prompt)
+        except (EOFError, getpass.GetPassWarning):
+            raise CliError("A terminal is required for hidden input. Use environment credentials and --url-stdin in scripts.") from None
+
+
+def printable(value):
+    return "".join(char if char.isprintable() else " " for char in str(value)).strip()
+
+
+class Client:
+    def __init__(self, origin, token):
+        self.origin = origin
+        self.token = token
+        self.opener = build_opener(ProxyHandler({}), NoRedirect())
+
+    def request(self, method, path, payload=None):
+        request = Request(
+            f"{self.origin}/transport/{path}", method=method,
+            headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"},
+            data=json.dumps(payload).encode() if payload is not None else None,
+        )
+        try:
+            with self.opener.open(request, timeout=45) as response:
+                return json.load(response)
+        except HTTPError as error:
+            with error:
+                if 300 <= error.code < 400:
+                    raise CliError("The API redirected the request. Use the direct API origin.") from None
+                try:
+                    body = json.load(error)
+                except (ValueError, OSError, http.client.HTTPException):
+                    body = None
+            detail = body.get("detail") if isinstance(body, dict) else None
+            if isinstance(detail, str):
+                raise CliError(f"HTTP {error.code}: {printable(detail)}") from None
+            raise CliError(f"OpenMeet rejected the request (HTTP {error.code}).") from None
+        except (URLError, OSError, http.client.HTTPException):
+            raise CliError("Could not complete the API request. Check the API origin and connection.") from None
+        except ValueError:
+            raise CliError("The API did not return a valid JSON response.") from None
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="Join and manage an OpenMeet meeting.")
+    parser.add_argument("--api-url", default=os.getenv("OPENMEET_API_URL") or "http://127.0.0.1:8000",
+                        help="OpenMeet API origin (default: OPENMEET_API_URL or local port 8000)")
+    parser.add_argument("--json", action="store_true", help="Write meeting status as JSON")
+    commands = parser.add_subparsers(dest="command", required=True)
+    join = commands.add_parser("join", help="Send the bot to a Google Meet or Zoom meeting")
+    join.add_argument("--url-stdin", action="store_true", help="Read the meeting link from stdin")
+    join.add_argument("--name", default="OpenMeet", help="Bot display name")
+    join.add_argument("--knowledge-id", type=UUID, help="UUID of a base approved for spoken answers")
+    join.add_argument("--session-id", type=UUID, help="Reuse the same ID after an uncertain request")
+    status = commands.add_parser("status", help="Show the active or latest meeting")
+    status.add_argument("session_id", nargs="?", type=UUID)
+    status.add_argument("--recover", action="store_true", help="Look up the bot status through Recall")
+    leave = commands.add_parser("leave", help="Ask the bot to leave the active meeting")
+    leave.add_argument("session_id", nargs="?", type=UUID)
+    return parser.parse_args()
+
+
+def session_path(session_id):
+    try:
+        return f"sessions/{UUID(str(session_id))}"
+    except ValueError:
+        raise CliError("The API returned an invalid meeting ID.") from None
+
+
+def show_status(session, as_json):
+    if not isinstance(session, dict) or not all(key in session for key in ("id", "status", "platform")):
+        raise CliError("The API response did not contain a meeting status.")
+    if as_json:
+        print(json.dumps({key: session[key] for key in STATUS_FIELDS if key in session}))
+    else:
+        print(f"{printable(session['id'])}  {printable(session['platform'])}  {printable(session['status'])}")
+        if session.get("reason"):
+            print(printable(session["reason"]))
+
+
+def run(args, client):
+    session_id = args.session_id
+    if args.command == "join":
+        if not args.url_stdin and not sys.stdin.isatty():
+            raise CliError("Use --url-stdin to provide a meeting link in a script.")
+        link = sys.stdin.readline(2050) if args.url_stdin else hidden_input("Google Meet or Zoom link: ")
+        url = link.strip()
+        if (len(link) >= 2050 and not link.endswith("\n")) or not 0 < len(url) <= 2048:
+            raise CliError("Enter a meeting link of at most 2048 characters.")
+        session_id = session_id or uuid4()
+        print(f"Session ID: {session_id}", file=sys.stderr)
+        session = client.request("PUT", session_path(session_id), {
+            "meeting_url": url, "bot_name": args.name,
+            "knowledge_id": str(args.knowledge_id) if args.knowledge_id else None,
+        })
+    else:
+        if session_id is None:
+            sessions = client.request("GET", "sessions")
+            if not isinstance(sessions, list) or any(
+                not isinstance(item, dict) or not isinstance(item.get("status"), str) for item in sessions
+            ):
+                raise CliError("The API response did not contain a meeting list.")
+            selected = next((item for item in sessions if item["status"] not in TERMINAL), None)
+            if selected is None and args.command == "status" and sessions:
+                selected = sessions[0]
+            if selected is None:
+                message = "No active meeting." if args.command == "leave" else "No meetings found."
+                print("null" if args.json else message)
+                return 0
+            session_id = selected.get("id")
+        path = session_path(session_id)
+        if args.command == "leave":
+            session = client.request("POST", f"{path}/stop")
+        elif args.recover:
+            session = client.request("POST", f"{path}/recover")
+        else:
+            session = client.request("GET", path)
+    show_status(session, args.json)
+    return int(args.command == "join" and session["status"] == "failed")
+
+
+def main():
+    args = parse_args()
+    try:
+        origin = api_origin(args.api_url)
+        token = os.getenv("OPENMEET_ADMIN_TOKEN")
+        if not token and sys.stdin.isatty():
+            token = hidden_input("OpenMeet operator token: ")
+        if not token or any(not 33 <= ord(char) <= 126 for char in token):
+            raise CliError("Set OPENMEET_ADMIN_TOKEN to the operator token or enter it at the terminal prompt.")
+        return run(args, Client(origin, token))
+    except CliError as error:
+        print(f"openmeet: {error}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\nopenmeet: interrupted", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

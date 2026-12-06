@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import time
 from pathlib import Path
 
 import httpx
@@ -14,11 +15,13 @@ from .db.meetings import MeetingStore
 from .db.postgres import Postgres
 from .knowledge.content import DocumentError, extract_chunks
 from .knowledge.embeddings import embed
-from .meetings.summary import summarize
+from .knowledge.pdf import extract_pdf_chunks
+from .meetings.summary import SummaryBudgetError, summarize
 from .providers.credentials import CredentialStore
 
 
 logger = logging.getLogger("openmeet.worker")
+PERMANENT_PROVIDER_STATUSES = {400, 401, 403, 404, 413, 422}
 
 
 async def process(db, client, job):
@@ -57,7 +60,11 @@ async def process(db, client, job):
                     async with db.transaction() as conn:
                         await finish(conn, job, "Document is unavailable.", retryable=False)
                     return
-                pieces = await asyncio.to_thread(extract_chunks, document["filename"], document["contents"])
+                filename, contents = document["filename"], document["contents"]
+                if Path(filename).suffix.lower() == ".pdf":
+                    pieces = await extract_pdf_chunks(contents)
+                else:
+                    pieces = await asyncio.to_thread(extract_chunks, filename, contents)
                 indexed = []
                 for offset in range(0, len(pieces), 32):
                     batch = pieces[offset:offset + 32]
@@ -67,13 +74,39 @@ async def process(db, client, job):
             else:
                 async with db.transaction() as conn:
                     await finish(conn, job, "Document indexing is disabled.", retryable=False)
-    except DocumentError as error:
+    except (DocumentError, SummaryBudgetError) as error:
         async with db.transaction() as conn:
             await finish(conn, job, str(error), retryable=False)
-    except (httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError, DatabaseError, IndexError) as error:
+    except httpx.HTTPStatusError as error:
+        status = error.response.status_code
+        retryable = status not in PERMANENT_PROVIDER_STATUSES
+        logger.warning("kind=%s provider_status=%d retryable=%s", job["kind"], status, retryable)
+        message = ("The model provider is temporarily unavailable. Check provider access and retry." if retryable else
+                   "The model provider rejected the request. Check the API key and model settings before retrying.")
+        async with db.transaction() as conn:
+            await finish(conn, job, message, retryable=retryable)
+    except (httpx.HTTPError, TimeoutError, OSError, ValueError, KeyError, TypeError, DatabaseError, IndexError) as error:
         logger.warning("%s job error (%s)", job["kind"], type(error).__name__)
         async with db.transaction() as conn:
             await finish(conn, job, "Processing failed. Check provider access and retry.")
+
+
+async def consume(db: Postgres, client: httpx.AsyncClient, kind: str) -> None:
+    while True:
+        try:
+            job = await claim(db, kind)
+            if job is None:
+                await asyncio.sleep(1)
+                continue
+            start = time.monotonic()
+            try:
+                await process(db, client, job)
+            finally:
+                logger.info("kind=%s attempt=%d queue_seconds=%.2f processing_seconds=%.2f",
+                            kind, job["attempts"], job["queue_seconds"], time.monotonic() - start)
+        except DatabaseError:
+            logger.warning("Worker database connection interrupted (kind=%s)", kind)
+            await asyncio.sleep(3)
 
 
 async def run():
@@ -81,17 +114,9 @@ async def run():
     if db is None:
         raise SystemExit("Set OPENMEET_DATABASE_URL to run the worker")
     await db.migrate()
-    async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
-        while True:
-            try:
-                job = await claim(db)
-                if job:
-                    await process(db, client, job)
-                else:
-                    await asyncio.sleep(1)
-            except DatabaseError:
-                logger.warning("Worker database connection interrupted")
-                await asyncio.sleep(3)
+    async with httpx.AsyncClient(timeout=30, trust_env=False) as client, asyncio.TaskGroup() as consumers:
+        for kind in ("summary", "index_document"):
+            consumers.create_task(consume(db, client, kind))
 
 
 if __name__ == "__main__":

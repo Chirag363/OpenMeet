@@ -59,11 +59,11 @@ def test_postgres_archive_restart_and_vector_worker(db, monkeypatch, tmp_path):
         await db.migrate()
         store = MeetingStore(db)
         knowledge = KnowledgeStore(db)
-        base = await knowledge.create_base("Release notes")
+        base = await knowledge.create_base("Release notes", allow_spoken_answers=True)
         document = await knowledge.upload(base["id"], "release.md", b"Ship Friday.")
         assert document
         async with httpx.AsyncClient(transport=httpx.MockTransport(model)) as client:
-            job = await claim(db)
+            job = await claim(db, "index_document")
             assert job["kind"] == "index_document"
             await process(db, client, job)
             assert await knowledge.ready(base["id"])
@@ -85,7 +85,7 @@ def test_postgres_archive_restart_and_vector_worker(db, monkeypatch, tmp_path):
             assert await recovered.receive(ended)
             async with db.transaction() as conn:
                 await conn.execute("UPDATE jobs SET available_at = now() WHERE kind = 'summary'")
-            job = await claim(db)
+            job = await claim(db, "summary")
             assert job["kind"] == "summary"
             await process(db, client, job)
             assert (await store.archive(meeting.id))["summary"] == summary

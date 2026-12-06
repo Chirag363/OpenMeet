@@ -4,7 +4,7 @@ import secrets
 import time
 from collections import deque
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
@@ -14,6 +14,9 @@ from .conversation import addressed_question
 
 if TYPE_CHECKING:
     from app.db.meetings import MeetingStore
+
+
+JOIN_RECOVERY_GRACE = timedelta(minutes=2)
 
 
 @dataclass
@@ -42,6 +45,7 @@ class Session:
     status: Status = Status.STARTING
     bot_id: UUID | None = None
     reason: str | None = None
+    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime | None = None
     leave_requested: bool = False
     leave_in_progress: bool = False
@@ -53,6 +57,8 @@ class Session:
     latest_question: str | None = None
     latest_question_start: float = -1
     question_delivery_id: str | None = None
+    question_received_at: datetime | None = None
+    skipped_question: str | None = None
     attempted_question_id: str | None = None
     answer_question: str | None = None
     answer: str | None = None
@@ -75,6 +81,13 @@ class Session:
             and time.monotonic() - self.last_agent_poll < 10
         )
 
+    @property
+    def can_release_join(self) -> bool:
+        return (
+            self.status == Status.JOIN_UNCONFIRMED and self.bot_id is None
+            and datetime.now(timezone.utc) - self.created_at >= JOIN_RECOVERY_GRACE
+        )
+
     def take_clip(self) -> tuple[UUID, bytes, str] | None:
         self.last_agent_poll = time.monotonic()
         if self.clip is None or self.status != Status.LISTENING:
@@ -87,22 +100,36 @@ class Session:
         self.clip.status = "delivered"
         return self.clip.id, audio, self.clip.media_type
 
-    def apply(self, event: MeetingEvent) -> None:
-        if event.delivery_id in self.deliveries:
-            return
+    def detect_question(self, utterance: Utterance) -> tuple[str, str] | None:
+        if self.status.terminal or self.leave_requested or utterance.start_seconds < self.latest_question_start:
+            return None
+        previous = self.utterances[-1] if self.utterances else None
+        question = addressed_question(utterance, self.name, previous)
+        if question is None:
+            return None
+        if self.clip:
+            self.clip.expire()
+        busy = (self.question_delivery_id or self.answer_status == "preparing_audio"
+                or (self.clip and self.clip.status in ("queued", "delivered")))
+        return question, "skipped_busy" if busy else "pending"
+
+    def apply(self, event: MeetingEvent, received_at: datetime, question: tuple[str, str] | None) -> None:
         self.deliveries.append(event.delivery_id)
         change = event.content
         if isinstance(change, Utterance):
-            previous = self.utterances[-1] if self.utterances else None
             self.utterances.append(change)
-            if not self.status.terminal and not self.leave_requested and change.start_seconds >= self.latest_question_start:
-                question = addressed_question(change, self.name, previous)
-                if question:
-                    self.latest_question = question
+            if question:
+                text, state = question
+                if state == "skipped_busy":
+                    self.skipped_question = text
+                else:
+                    self.latest_question = text
                     self.latest_question_start = change.start_seconds
                     self.question_delivery_id = event.delivery_id
-            return
-        self._apply_status(change)
+                    self.question_received_at = received_at
+                    self.answer_status = "pending"
+        else:
+            self._apply_status(change)
 
     def _apply_status(self, change: StatusChange) -> None:
         if self.status.terminal or (self.updated_at is not None and change.occurred_at < self.updated_at):
@@ -116,6 +143,10 @@ class Session:
         if self.status != Status.LISTENING and self.clip and self.clip.status == "queued":
             self.clip.data = b""
             self.clip.status = "cancelled"
+        if self.status.terminal and self.question_delivery_id:
+            self.question_delivery_id = None
+            self.question_received_at = None
+            self.answer_status = "interrupted"
 
 
 class ActiveSessionError(Exception):
@@ -240,6 +271,29 @@ class TransportProbe:
         finally:
             session.leave_in_progress = False
 
+    async def recover(self, session: Session) -> Session | None:
+        if session.status.terminal:
+            return session
+        event = await self.transport.recover(session.id, session.bot_id)
+        if event is None:
+            return None
+        return await self.receive(event) or session
+
+    async def release_join(self, session: Session) -> bool:
+        if not session.can_release_join:
+            return False
+        if await self.recover(session) is not None:
+            return False
+        async with session.lock:
+            # A provider callback may have established the bot during lookup.
+            if not session.can_release_join:
+                return False
+            failed = replace(session, status=Status.FAILED, reason="join_released_by_operator")
+            if self.store:
+                await self.store.save(failed)
+            session.status, session.reason = failed.status, failed.reason
+            return True
+
     async def receive(self, event: MeetingEvent) -> Session | None:
         session = await self.get(event.session_id, remember=True) if event.session_id else None
         if session is None:
@@ -252,16 +306,20 @@ class TransportProbe:
         async with session.lock:
             if session.bot_id not in (None, event.bot_id) or event.delivery_id in session.deliveries:
                 return None
+            received_at = datetime.now(timezone.utc)
+            question = session.detect_question(event.content) if isinstance(event.content, Utterance) else None
             if self.store:
                 next_state = replace(
                     session, bot_id=event.bot_id, utterances=deque(session.utterances, maxlen=300),
                     deliveries=deque(session.deliveries, maxlen=2048),
                     clip=replace(session.clip) if session.clip else None,
                 )
-                next_state.apply(event)
+                next_state.apply(event, received_at, question)
                 finished = next_state.status.terminal and not session.status.terminal
-                if not await self.store.record(event, next_state, finished=finished):
+                if not await self.store.record(
+                    event, next_state, finished=finished, question=question, received_at=received_at,
+                ):
                     return None
+            session.apply(event, received_at, question)
             session.bot_id = event.bot_id
-            session.apply(event)
             return session

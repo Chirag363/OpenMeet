@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 const cookieName = "openmeet_operator";
 const backend = process.env.OPENMEET_BACKEND_URL || "http://127.0.0.1:8000";
 const id = "[\\da-f]{8}(?:-[\\da-f]{4}){3}-[\\da-f]{12}";
-const sessionPath = new RegExp(`^sessions/${id}(?:/(?:stop|recover|transcript|summary/retry))?$`, "i");
+const sessionPath = new RegExp(`^sessions/${id}(?:/(?:stop|recover|release-join|transcript|summary/retry))?$`, "i");
 const knowledgePath = new RegExp(`^knowledge(?:/${id}(?:/documents(?:/${id}(?:/retry)?)?)?)?$`, "i");
 const uploadPath = new RegExp(`^knowledge/${id}/documents$`, "i");
 type Context = { params: Promise<{ path: string[] }> };

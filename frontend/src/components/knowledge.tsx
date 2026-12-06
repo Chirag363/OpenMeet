@@ -17,6 +17,7 @@ export function Knowledge({
   const baseId = base?.id;
   const [documents, setDocuments] = useState<Document[]>([]);
   const [issue, setIssue] = useState("");
+  const [refreshIssue, setRefreshIssue] = useState("");
   const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0);
   useEffect(() => {
@@ -28,13 +29,17 @@ export function Knowledge({
         const update = await api<Document[]>(`knowledge/${baseId}/documents`);
         if (!active) return;
         setDocuments(update);
+        setRefreshIssue("");
         if (update.some((doc) => doc.status === "queued" || doc.status === "running")) {
           timer = setTimeout(refresh, 1800);
         } else {
           await reload();
         }
       } catch (error) {
-        if (active) setIssue(error instanceof Error ? error.message : "Could not load documents.");
+        if (active) {
+          setRefreshIssue(error instanceof Error ? error.message : "Could not load documents.");
+          timer = setTimeout(refresh, 5000);
+        }
       }
     }
     void refresh();
@@ -79,7 +84,7 @@ export function Knowledge({
 
   return (
     <>
-      {issue && <p className="message error" role="alert">{issue}</p>}
+      {(issue || refreshIssue) && <p className="message error" role="alert">{issue || refreshIssue}</p>}
       <div className="columns">
         <section className="panel">
           <h2>Knowledge bases</h2>
@@ -94,6 +99,7 @@ export function Knowledge({
                   if (item.id !== baseId) { setDocuments([]); setSelected(item.id); }
                 }}>
                 <strong>{item.name}</strong><span>{item.ready_count} of {item.document_count} documents ready</span>
+                <span>{item.allow_spoken_answers ? "Spoken answers allowed" : "Private for meetings"}</span>
               </button>
             </li>)}
           </ul>}
@@ -107,8 +113,17 @@ export function Knowledge({
               }
             }}>Delete base</button>}
           </div>
-          {baseId ? (
+          {base ? (
             <>
+              <p className="muted">{base.allow_spoken_answers
+                ? "Any participant can ask about documents in this base when it is attached to a meeting. Everyone in the call can hear the answers."
+                : "This base is private for meetings. Approve spoken answers to make it available in calls."}</p>
+              <button type="button" className="secondary" disabled={busy} onClick={() => {
+                if (!base.allow_spoken_answers && !window.confirm("Approve all documents in this base for spoken answers to everyone in a call?")) return;
+                void run(async () => {
+                  await api(`knowledge/${base.id}`, "PUT", { allow_spoken_answers: !base.allow_spoken_answers });
+                });
+              }}>{base.allow_spoken_answers ? "Make private" : "Allow spoken answers"}</button>
               <form onSubmit={upload}>
                 <label>Document<input type="file" name="document" accept=".pdf,.md,.txt" required /></label>
                 <p className="muted compact">PDF, Markdown, or UTF-8 text. Up to 5 MB.</p>
@@ -124,11 +139,11 @@ export function Knowledge({
                     <span className={`status ${item.status === "done" ? "live" : ""}`}>{states[item.status] || item.status}</span>
                     <div className="document-actions">
                       {item.status === "failed" && <button className="secondary" disabled={busy || !canIndex}
-                        onClick={() => void run(() => api(`knowledge/${baseId}/documents/${item.id}/retry`, "POST").then(() => undefined))}
+                        onClick={() => void run(() => api(`knowledge/${base.id}/documents/${item.id}/retry`, "POST").then(() => undefined))}
                         >Retry</button>}
                       <button className="secondary danger" disabled={busy} onClick={() => {
                         if (window.confirm(`Delete “${item.filename}”?`)) {
-                          void run(() => api(`knowledge/${baseId}/documents/${item.id}`, "DELETE").then(() => undefined));
+                          void run(() => api(`knowledge/${base.id}/documents/${item.id}`, "DELETE").then(() => undefined));
                         }
                       }}>Delete</button>
                     </div>

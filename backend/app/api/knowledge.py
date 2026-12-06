@@ -4,7 +4,7 @@ from urllib.parse import unquote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, StrictBool, StringConstraints
 
 from app.db.knowledge import KnowledgeStore
 from app.knowledge.content import FORMATS, MAX_UPLOAD
@@ -24,6 +24,11 @@ Database = Annotated[KnowledgeStore, Depends(store)]
 
 class BaseInput(BaseModel):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+    allow_spoken_answers: StrictBool = False
+
+
+class SpokenAnswersInput(BaseModel):
+    allow_spoken_answers: StrictBool
 
 
 @router.get("")
@@ -35,7 +40,20 @@ async def list_bases(response: Response, database: Database) -> list[dict]:
 @router.post("", status_code=201)
 async def create_base(body: BaseInput, response: Response, database: Database) -> dict:
     response.headers.update(security)
-    return await database.create_base(body.name)
+    return await database.create_base(body.name, body.allow_spoken_answers)
+
+
+@router.put("/{knowledge_id}")
+async def set_spoken_answers(
+    knowledge_id: UUID, body: SpokenAnswersInput, response: Response, database: Database,
+) -> dict:
+    updated = await database.set_spoken_answers(knowledge_id, body.allow_spoken_answers)
+    if updated is None:
+        raise HTTPException(409, "End the meeting before changing this knowledge base's spoken access")
+    if not updated:
+        raise HTTPException(404, "Knowledge base is unavailable")
+    response.headers.update(security)
+    return {"allow_spoken_answers": body.allow_spoken_answers}
 
 
 @router.delete("/{knowledge_id}")

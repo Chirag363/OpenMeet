@@ -2,6 +2,7 @@ import asyncio
 import logging
 import re
 from collections.abc import Awaitable, Callable
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from app.agent.answer import AnswerInput
@@ -13,6 +14,8 @@ Answer = Callable[[str, AnswerInput], Awaitable[str]]
 Speak = Callable[[str, str], Awaitable[bytes]]
 Retrieve = Callable[[str, UUID, str], Awaitable[list[dict]]]
 SaveAnswer = Callable[[Session, str, str, str, list], Awaitable[None]]
+FinishQuestion = Callable[[Session, str, str], Awaitable[None]]
+QUESTION_LIFETIME = timedelta(seconds=90)
 logger = logging.getLogger("openmeet.replies")
 source_marker = re.compile(r"\[S([1-9][0-9]*)\]")
 
@@ -21,11 +24,13 @@ class LiveReplies:
     def __init__(
         self, answer: Answer, speak: Speak, *, retrieve: Retrieve | None = None,
         save_answer: SaveAnswer | None = None,
+        finish_question: FinishQuestion | None = None,
     ):
         self.answer = answer
         self.speak = speak
         self.retrieve = retrieve
         self.save_answer = save_answer
+        self.finish_question = finish_question
         self.tasks: dict[UUID, asyncio.Task[None]] = {}
 
     def update(self, session: Session, api_key: str) -> None:
@@ -33,10 +38,12 @@ class LiveReplies:
             self.cancel(session)
             return
         question_id = session.question_delivery_id
-        if (
-            not api_key or not session.latest_question or question_id is None
-            or question_id == session.attempted_question_id or session.id in self.tasks
-        ):
+        if not session.latest_question or question_id is None or session.id in self.tasks:
+            return
+        if session.question_received_at and datetime.now(timezone.utc) - session.question_received_at >= QUESTION_LIFETIME:
+            self._start_task(session, self._finish_pending(session, question_id, "interrupted"))
+            return
+        if not api_key or question_id == session.attempted_question_id:
             return
         if session.clip:
             session.clip.expire()
@@ -55,14 +62,19 @@ class LiveReplies:
         session.answer_sources = []
         session.answer_status = "thinking"
         session.clip = None
-        task = asyncio.create_task(self._reply(session, api_key, evidence, question_id))
+        self._start_task(session, self._run_reply(session, api_key, evidence, question_id))
+
+    def _start_task(self, session: Session, operation) -> None:
+        task = asyncio.create_task(operation)
         self.tasks[session.id] = task
         task.add_done_callback(lambda _: self.tasks.pop(session.id, None))
 
     def cancel(self, session: Session) -> None:
         task = self.tasks.get(session.id)
         if task is not None and not task.done():
-            session.answer_status = "cancelled"
+            if session.answer_status != "interrupted":
+                session.answer_status = "cancelled"
+            session.attempted_question_id = None
             task.cancel()
 
     async def shutdown(self) -> None:
@@ -71,15 +83,39 @@ class LiveReplies:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
+    async def _finish_pending(self, session: Session, question_id: str, state: str) -> None:
+        async with session.lock:
+            if session.question_delivery_id != question_id or session.status != Status.LISTENING:
+                return
+            if self.finish_question:
+                try:
+                    await self.finish_question(session, question_id, state)
+                except Exception as error:
+                    logger.warning("Question state save failed (%s)", type(error).__name__)
+                    return
+            session.question_delivery_id = None
+            session.question_received_at = None
+            if state == "interrupted":
+                session.answer_status = "interrupted"
+
+    async def _run_reply(self, session: Session, api_key: str, evidence: AnswerInput, question_id: str) -> None:
+        await self._reply(session, api_key, evidence, question_id)
+        if session.answer_status in ("retrieval_failed", "answer_failed", "answer_save_failed"):
+            await self._finish_pending(session, question_id, "failed")
+
     async def _reply(self, session: Session, api_key: str, evidence: AnswerInput, question_id: str) -> None:
         sources = []
-        if session.knowledge_id and self.retrieve:
-            try:
-                sources = await self.retrieve(api_key, session.knowledge_id, evidence["question"])
-            except Exception as error:
-                logger.warning("Knowledge retrieval failed (%s)", type(error).__name__)
-                session.answer_status = "retrieval_failed"
-                return
+        if session.knowledge_id:
+            if self.retrieve:
+                try:
+                    sources = await self.retrieve(api_key, session.knowledge_id, evidence["question"])
+                except Exception as error:
+                    logger.warning("Knowledge retrieval failed (%s)", type(error).__name__)
+                    session.answer_status = "retrieval_failed"
+                    return
+            if not sources:
+                # A previous answer may cite documents that are no longer available for this call.
+                evidence["previous_answer"] = None
         evidence["sources"] = [
             {"id": f"S{index}", "filename": item["filename"], "page": item["page"], "text": item["text"]}
             for index, item in enumerate(sources, 1)
@@ -104,19 +140,21 @@ class LiveReplies:
             return
         valid_labels = {item["id"] for item in citations}
         text = source_marker.sub(lambda match: match[0] if f"S{match[1]}" in valid_labels else "", text).strip()
-        if self.save_answer:
-            try:
-                await self.save_answer(session, question_id, evidence["question"], text, citations)
-            except Exception as error:
-                logger.warning("Answer save failed (%s)", type(error).__name__)
-                session.answer_status = "answer_save_failed"
+        async with session.lock:
+            if session.status != Status.LISTENING or session.question_delivery_id != question_id:
                 return
-        if session.status != Status.LISTENING:
-            session.answer_status = "cancelled"
-            return
-        session.answer = text
-        session.answer_sources = citations
-        session.answer_status = "preparing_audio"
+            if self.save_answer:
+                try:
+                    await self.save_answer(session, question_id, evidence["question"], text, citations)
+                except Exception as error:
+                    logger.warning("Answer save failed (%s)", type(error).__name__)
+                    session.answer_status = "answer_save_failed"
+                    return
+            session.question_delivery_id = None
+            session.question_received_at = None
+            session.answer = text
+            session.answer_sources = citations
+            session.answer_status = "preparing_audio"
         try:
             audio = await self.speak(api_key, spoken)
         except Exception as error:

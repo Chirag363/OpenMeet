@@ -1,0 +1,110 @@
+# Deployment and operations
+
+Start with the [Compose quick start](../README.md#quick-start). Compose runs `db`, `api`, `worker`, and `dashboard`. The API and dashboard bind to host loopback on ports 8000 and 3000. PostgreSQL has no published host port. Run one API process per installation because live sessions, agent polling, and audio handoff use process memory even when PostgreSQL is enabled.
+
+## Public callbacks
+
+Set `OPENMEET_PUBLIC_URL` to the public HTTPS origin reachable by Recall. Point only these routes at FastAPI. Forward the original path, method, request body, signing headers, and playback authorization header. Avoid redirects and additional gateway authentication on these routes.
+
+| Public path | Method | Purpose |
+| --- | --- | --- |
+| `/transport/recall/lifecycle` | `POST` | Bot lifecycle events. Register this URL in the Recall dashboard. |
+| `/transport/recall/transcript` | `POST` | Live transcript data. OpenMeet registers this URL for each bot it creates. |
+| `/transport/agent.js` | `GET` | Playback page script. |
+| `/transport/agent/{session_id}` | `GET` | Load the playback page. |
+| `/transport/agent/{session_id}/audio` | `GET` | Fetch the next clip using the meeting agent token. |
+| `/transport/agent/{session_id}/audio/{clip_id}` | `POST` | Report playback completion using the meeting agent token. |
+
+Use the Recall workspace verification secret for real-time transcript callbacks and for lifecycle callbacks carrying `webhook-*` headers. If your lifecycle endpoint uses `svix-*` headers and a separate signing secret, set `RECALL_LEGACY_LIFECYCLE_SECRET` on the server. Keep the workspace secret configured in either case. [Recall lifecycle setup](https://docs.recall.ai/docs/status-change-webhooks-setup-verification), [Recall signature verification](https://docs.recall.ai/docs/authenticating-requests-from-recallai)
+
+Keep `/transport/settings`, `/transport/sessions`, `/transport/knowledge`, `/docs`, and `/openapi.json` on the private API origin. A remote dashboard should have HTTPS and `OPENMEET_DASHBOARD_HTTPS=1`. Put the dashboard and operator API behind a private network or restricted ingress. The dashboard currently uses the installation-wide token in a browser cookie. Rotate that token on the API if it was exposed.
+
+## Configuration
+
+Copy [`.env.example`](../.env.example) to `.env` for Compose. Use the same database, credential file, and encryption key in the API and worker when running them separately.
+
+| Variable | Where and what it does |
+| --- | --- |
+| `OPENMEET_ADMIN_TOKEN` | API operator token. Use a generated value with at least 32 ASCII characters and no whitespace. Also accepted by the CLI as an environment variable. |
+| `OPENMEET_PUBLIC_URL` | API public HTTPS origin for Recall callbacks and playback pages. Supply an origin without a path, query, or fragment. |
+| `OPENMEET_ENCRYPTION_KEY` | API and worker. Required in Compose and for dashboard credential storage. Use the base64 key generated in the quick start. Preserve it to decrypt saved credentials after a restart or restore. |
+| `OPENMEET_DB_PASSWORD` | Compose database password. Required for the bundled database and separate from the operator token. |
+| `OPENMEET_DATABASE_URL` | API and worker database DSN outside Compose. The bundled stack sets its own DSN. A blank DSN runs the API in memory. The worker requires a database. |
+| `OPENMEET_ENABLE_KNOWLEDGE` | API and worker. Defaults to `1`. Set `0` to skip knowledge features and their migrations. Existing knowledge data stays in PostgreSQL. |
+| `OPENMEET_CREDENTIALS_FILE` | API and worker. Defaults to `../.openmeet/provider-keys.bin` relative to the process working directory. Compose sets `/var/lib/openmeet/provider-keys.bin` on the shared `credentials` volume. |
+| `RECALL_REGION` | Defaults to `us-west-2`. Use your workspace region. The adapter accepts `us-east-1`, `us-west-2`, `eu-central-1`, and `ap-northeast-1`. |
+| `RECALL_API_KEY`, `RECALL_WEBHOOK_SECRET` | Set both for environment-based setup, or leave both blank and save them in the dashboard. Use the workspace verification secret in `whsec_…` format. |
+| `RECALL_LEGACY_LIFECYCLE_SECRET` | Optional separate `whsec_…` signing secret for lifecycle callbacks using legacy Svix headers. |
+| `OPENAI_API_KEY` | API and worker. Needed for answers, summaries, and document indexing. May be set in the environment or saved in the dashboard. |
+| `OPENMEET_CHAT_MODEL`, `OPENMEET_SPEECH_MODEL` | OpenAI model overrides. Code defaults are `gpt-5.4-mini` for chat and summaries and `gpt-realtime-2.1-mini` for speech. Confirm model access with your account and run a live check. Knowledge embeddings currently use `text-embedding-3-small`. |
+| `OPENMEET_BACKEND_URL` | Next.js server's API origin. Defaults to `http://127.0.0.1:8000` for native development. Compose uses `http://api:8000`. |
+| `OPENMEET_DASHBOARD_HTTPS` | Set `1` when serving the dashboard over HTTPS through a reverse proxy so the browser cookie is marked secure. |
+| `OPENMEET_API_URL` | Optional CLI API origin. Defaults to `http://127.0.0.1:8000`. An explicit `--api-url` overrides it. |
+
+Saved dashboard credentials take precedence over provider environment variables. Both processes read the same encrypted file. To rotate provider keys through the dashboard, end the active meeting first, then save the updated set and check connections. Changing the encryption key alone makes the existing file unreadable. Retain the original key with its backup, or set up the provider credentials again with a new file.
+
+For a separate PostgreSQL deployment, configure the API and worker with a DSN and grant the role permission to create tables and use the `vector` extension when knowledge is enabled. Have your database administrator install the extension if the runtime role cannot. The API and worker apply the tracked migrations at startup and serialize migration execution with a PostgreSQL lock.
+
+## Data and operational limits
+
+- **Meetings.** Join links are submitted to Recall. OpenMeet keeps a digest of the link, meeting state, transcript text, answers and citations, and summaries in PostgreSQL. Audio clips awaiting playback are kept in API memory. Recall handles meeting audio and transcription. Verify retention and deletion separately in your Recall workspace and with the model provider, including after deleting an OpenMeet archive.
+- **Model inputs.** OpenAI receives recent transcript context and selected source excerpts for answers, transcript sections for summaries, and text chunks or a question for embeddings. The speech model receives the answer text. With **Meeting conversation only**, live answering skips knowledge retrieval. Uploads still go through indexing even when a base is private for meetings.
+- **Knowledge.** An upload can be a PDF with selectable text, Markdown, or UTF-8 text up to 5 MiB. PDFs must be unlocked and have at most 100 pages. Extraction has a 20-second deadline, a 512 MiB address-space limit, and a 20-second CPU budget. All documents are limited to 300,000 extracted text characters and 400 chunks. Successful indexing discards the upload binary. Deleting a document removes its chunks from future retrieval. Past answers and their citations remain with their meeting.
+- **Spoken access.** New and previously existing bases start private for meetings. Approve a base in **Knowledge bases** to allow answers from its indexed content. Only attach material that the whole call is allowed to hear. End the meeting before changing spoken access for its attached base.
+- **Live answers.** A recent pending question can resume after an API restart when the session returns to listening. The pending window is 90 seconds. Questions asked while the bot is busy are recorded as skipped. The dashboard shows the latest skipped question. Clip handoff is one-time. A playback acknowledgment confirms the audio element ended, and someone in the call should confirm the reply was audible.
+- **Archives and worker.** The dashboard lists up to 200 recent meetings and shows a recent transcript window of up to 300 turns. Download retrieves the complete persisted transcript. The worker processes one summary and one index job concurrently and logs wait and processing time by type. A summary uses up to four transcript sections plus a merge, with a size limit per request. If a transcript is too large, use its full download. Late transcript events can queue a replacement and the dashboard labels the older summary **Previous version**.
+
+The default transcription configuration is English. Use the [platform verification checklist](transport-test.md) before relying on other account, admission, or capture scenarios.
+
+## Back up and upgrade
+
+Back up PostgreSQL and the encrypted credential file if you saved keys in the dashboard. Store the installation encryption key separately from the backup. Prefer a backup taken with no active meeting. Treat the dump as sensitive because it contains transcripts and document text.
+
+From the Compose host, choose a private backup directory outside the repository, assign its path to `OPENMEET_BACKUP_DIR`, and run:
+
+```sh
+umask 077
+mkdir -p "$OPENMEET_BACKUP_DIR"
+docker compose exec -T db pg_dump -Fc -U openmeet openmeet > "$OPENMEET_BACKUP_DIR/openmeet.dump"
+```
+
+If you saved keys via the dashboard, copy the encrypted file as well:
+
+```sh
+docker compose exec -T api cat /var/lib/openmeet/provider-keys.bin > "$OPENMEET_BACKUP_DIR/provider-keys.bin"
+```
+
+Restore into a fresh Compose project on a separate host or a staging installation. Use the original encryption key if restoring the provider file. Start only `db` and wait for it to be healthy. Restore `openmeet.dump` into its empty `openmeet` database, then restore the encrypted file into the fresh credentials volume before starting the API and worker. For example, on the restore host with the corresponding `.env`:
+
+```sh
+docker compose -p openmeet-restore up -d --wait db
+docker compose -p openmeet-restore exec -T db pg_restore --exit-on-error --no-owner \
+  -U openmeet -d openmeet < "$OPENMEET_BACKUP_DIR/openmeet.dump"
+```
+
+If restoring saved provider settings, first build the API image, then write the encrypted file with permissions for the API and worker user:
+
+```sh
+docker compose -p openmeet-restore build api
+docker compose -p openmeet-restore run --rm --no-deps -T --user 0 api sh -c \
+  'umask 077; cat > /var/lib/openmeet/provider-keys.bin && chown 10001 /var/lib/openmeet/provider-keys.bin' \
+  < "$OPENMEET_BACKUP_DIR/provider-keys.bin"
+```
+
+On the restore host, start the restored stack and verify archive access, credential status, and controlled transport with its own callback origin. Keep the source installation intact until the restore is verified. [Docker Compose one-off commands](https://docs.docker.com/reference/cli/docker/compose/run/)
+
+For an upgrade, end active meetings, take a backup, and rebuild with `docker compose up -d --build` from the target revision. Check `docker compose ps` and `docker compose logs api worker` for migration failures. Use a matching backup and compatible revision to roll back a schema change. Keep the named volumes when stopping the stack.
+
+## Troubleshooting
+
+| Symptom | Where to look |
+| --- | --- |
+| Compose cannot start or `/health` fails | Check required variables and run `docker compose ps` and `docker compose logs db api`. `/health` includes a PostgreSQL connection check when configured. |
+| The dashboard shows provider or model unavailable | Check region and API keys, and verify the configured model is available to the OpenAI project. The connection check reads provider access and model metadata. It does not exercise callbacks, voice playback, or worker progress. |
+| Bot is waiting for admission or capture | Open the meeting as host, admit the bot, and check capture permissions. Compare the status with the matching bot in Recall. |
+| Callback returns `401` or OpenMeet never reaches listening | Check the exact public path and HTTPS ingress, the Recall lifecycle subscription, the workspace signing secret, any legacy lifecycle secret, and the server clock. Inspect provider delivery logs. |
+| Join is unconfirmed, or leave is stuck | Use **Check bot status** or `status --recover`. OpenMeet also checks unresolved joins and pending leaves in the background. After two minutes, an unconfirmed join without a bot ID may expose **Release meeting slot**. Check the Recall workspace first. Release requires a new lookup with no matching bot. If a remote bot appears later, remove it through Recall before starting another call. |
+| Transcript appears, but answer or playback fails | Address the bot by name. Confirm OpenAI is configured and check `docker compose logs api`. A text answer alone does not verify audio. Check the agent URL routes and ask another participant whether the reply was audible. |
+| Summary or indexing stays queued | Check `docker compose ps worker` and `docker compose logs worker`. The API health endpoint does not track worker progress. The dashboard exposes job errors and retry controls when available. |
+
+The private [FastAPI explorer](http://127.0.0.1:8000/docs) describes the operator routes. Authenticate operator requests with `Authorization: Bearer <operator token>`. Use the [CLI](cli.md) for common meeting operations and the [transport checklist](transport-test.md) for live checks.

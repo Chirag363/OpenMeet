@@ -113,8 +113,11 @@ def snapshot(session: Session) -> dict:
         "reason": session.reason,
         "provider_bot_id": session.bot_id,
         "agent_ready": session.agent_ready,
+        "leave_accepted": session.leave_accepted,
+        "can_release_join": session.can_release_join,
         "playback": session.clip.status if session.clip else None,
         "latest_question": session.latest_question,
+        "skipped_question": session.skipped_question,
         "answer_question": session.answer_question,
         "answer": session.answer,
         "answer_status": session.answer_status,
@@ -221,8 +224,6 @@ async def start(
             raise HTTPException(409, "Knowledge bases are disabled")
         if not credentials_store(request).openai_key:
             raise HTTPException(409, "Set up OpenAI before using a knowledge base")
-        if not await knowledge.ready(body.knowledge_id):
-            raise HTTPException(409, "Select a knowledge base with indexed documents")
     try:
         return snapshot(await probe.start(session_id, body.meeting_url, platform, body.bot_name, body.knowledge_id))
     except ActiveSessionError as error:
@@ -299,14 +300,27 @@ async def recover(
     session = await get_session(probe, session_id)
     if not session.status.terminal:
         try:
-            event = await probe.transport.recover(session_id, session.bot_id)
+            updated = await probe.recover(session)
         except TransportError:
             raise HTTPException(502, "Recall could not confirm the bot status") from None
-        if event is None:
+        if updated is None:
             raise HTTPException(409, "Recall has yet to report a matching bot and status")
-        updated = await probe.receive(event)
-        if updated:
-            request.app.state.replies.update(updated, credentials_store(request).openai_key)
+        request.app.state.replies.update(updated, credentials_store(request).openai_key)
+    response.headers.update(security)
+    return snapshot(session)
+
+
+@router.post("/sessions/{session_id}/release-join")
+async def release_join(
+    session_id: UUID, response: Response, probe: Annotated[TransportProbe, Depends(admin)],
+) -> dict:
+    session = await get_session(probe, session_id)
+    try:
+        released = await probe.release_join(session)
+    except TransportError:
+        raise HTTPException(502, "Recall could not confirm whether a matching bot exists") from None
+    if not released:
+        raise HTTPException(409, "The meeting cannot be released. Check the latest bot status.")
     response.headers.update(security)
     return snapshot(session)
 

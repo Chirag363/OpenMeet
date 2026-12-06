@@ -1,10 +1,6 @@
 import io
 from pathlib import Path
 
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-from pypdf import PdfReader
-
-
 MAX_UPLOAD = 5 * 1024 * 1024
 MAX_TEXT = 300_000
 FORMATS = {".pdf", ".md", ".txt"}
@@ -17,12 +13,14 @@ class DocumentError(ValueError):
 def extract_chunks(filename: str, contents: bytes) -> list[tuple[int | None, str]]:
     if Path(filename).suffix.lower() == ".pdf":
         try:
+            from pypdf import PdfReader
+
             reader = PdfReader(io.BytesIO(contents))
             if reader.is_encrypted or len(reader.pages) > 100:
                 raise DocumentError("Upload an unlocked PDF with at most 100 pages.")
             pages = ((number, page.extract_text() or "") for number, page in enumerate(reader.pages, 1))
             return split_pages(pages)
-        except DocumentError:
+        except (DocumentError, MemoryError):
             raise
         except Exception:
             raise DocumentError("OpenMeet could not read text from this PDF.") from None
@@ -34,6 +32,8 @@ def extract_chunks(filename: str, contents: bytes) -> list[tuple[int | None, str
 
 
 def split_pages(pages) -> list[tuple[int | None, str]]:
+    from langchain_text_splitters import RecursiveCharacterTextSplitter
+
     splitter = RecursiveCharacterTextSplitter(chunk_size=1150, chunk_overlap=180)
     result = []
     size = 0

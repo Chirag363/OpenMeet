@@ -12,7 +12,7 @@ dependencies = [
     "langsmith>=0.18,<1",
     "pydantic>=2.12,<3",
     "psycopg>=3.2,<4",
-    "pypdf>=6.21.4,<7",
+    "pypdf>=7.4.0,<8",
     "uvicorn>=0.38,<1",
     "websockets>=15,<18",
 ]

@@ -1,5 +1,5 @@
 FROM ghcr.io/astral-sh/uv:0.11.26 AS uv
-FROM python:3.13-slim-bookworm
+FROM python:3.15-slim-bookworm
 
 COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /app

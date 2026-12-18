@@ -9,7 +9,7 @@
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
-    "next": "16.4.6",
+    "next": "16.5.1",
     "react": "19.2.7",
     "react-dom": "19.2.7"
   },

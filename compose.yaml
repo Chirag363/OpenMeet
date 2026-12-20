@@ -1,5 +1,5 @@
 x-backend: &backend
-  build: ./backend
+  build: ./apps/api
   init: true
   environment:
     OPENMEET_ADMIN_TOKEN: ${OPENMEET_ADMIN_TOKEN:?Set the operator token in .env}
@@ -50,9 +50,9 @@ services:
       retries: 10
   worker:
     <<: *backend
-    command: ["python", "-m", "app.worker"]
+    command: ["python", "-m", "openmeet_api.worker"]
   dashboard:
-    build: ./frontend
+    build: ./apps/web
     init: true
     environment:
       OPENMEET_BACKEND_URL: http://api:8000

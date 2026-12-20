@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { api, type Document, type KnowledgeBase } from "../lib/workspace";
+import { api, type Document, type KnowledgeBase } from "../../lib/api";
 
 const states: Record<string, string> = { queued: "Queued", running: "Indexing", done: "Ready", failed: "Failed" };
 

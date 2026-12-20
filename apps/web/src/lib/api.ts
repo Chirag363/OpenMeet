@@ -1,3 +1,11 @@
+export type Settings = {
+  recall_configured: boolean;
+  openai_configured: boolean;
+  recall_region: string;
+  can_save: boolean;
+  database_configured: boolean;
+  knowledge_available: boolean;
+};
 export type KnowledgeBase = {
   id: string; name: string; document_count: number; ready_count: number; pending_count: number;
   allow_spoken_answers: boolean;

@@ -8,5 +8,6 @@ __pycache__/
 .openmeet/
 node_modules/
 .next/
-/frontend/next-env.d.ts
+/apps/web/next-env.d.ts
 *.tsbuildinfo
+.DS_Store

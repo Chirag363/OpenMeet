@@ -1,7 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: "uv"
-    directory: "/backend"
+    directory: "/apps/api"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 3
@@ -16,7 +16,7 @@ updates:
           - "patch"
 
   - package-ecosystem: "npm"
-    directory: "/frontend"
+    directory: "/apps/web"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 3
@@ -31,7 +31,7 @@ updates:
           - "patch"
 
   - package-ecosystem: "docker"
-    directory: "/backend"
+    directory: "/apps/api"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 2
@@ -46,7 +46,7 @@ updates:
           - "patch"
 
   - package-ecosystem: "docker"
-    directory: "/frontend"
+    directory: "/apps/web"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 2

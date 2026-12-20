@@ -1,0 +1,23 @@
+# Hybrid local development: runs only PostgreSQL with pgvector on loopback
+# so you can run apps/api (uvicorn + worker) and apps/web (next dev) natively.
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg18
+    environment:
+      POSTGRES_USER: openmeet
+      POSTGRES_DB: openmeet
+      POSTGRES_PASSWORD: ${OPENMEET_DB_PASSWORD:-openmeet-dev-password}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_dev:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "openmeet", "-d", "openmeet"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  postgres_dev:

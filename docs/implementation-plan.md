@@ -25,14 +25,15 @@ flowchart LR
 
 | Path | Purpose |
 | --- | --- |
-| [`backend/app/main.py`](../backend/app/main.py), [`backend/app/api/`](../backend/app/api/) | API lifecycle, settings, meeting operations, knowledge resources, Recall callbacks, and audio handoff. |
-| [`backend/app/meetings/`](../backend/app/meetings/), [`backend/app/agent/`](../backend/app/agent/) | Meeting state, addressed questions, live replies, answer evidence, and summaries. |
-| [`backend/app/providers/`](../backend/app/providers/), [`backend/app/static/meeting-agent.js`](../backend/app/static/meeting-agent.js) | Provider credentials, Recall and OpenAI adapters, and browser playback. |
-| [`backend/app/knowledge/`](../backend/app/knowledge/), [`backend/app/worker.py`](../backend/app/worker.py), [`backend/app/db/`](../backend/app/db/) | Document parsing and embeddings, background jobs, and PostgreSQL stores. |
-| [`backend/migrations/`](../backend/migrations/), [`backend/tests/`](../backend/tests/) | Database schema and backend checks. |
-| [`frontend/src/app/page.tsx`](../frontend/src/app/page.tsx), [`frontend/src/components/knowledge.tsx`](../frontend/src/components/knowledge.tsx) | Dashboard views and knowledge management. |
-| [`frontend/src/app/api/workspace/`](../frontend/src/app/api/workspace/), [`frontend/src/lib/workspace.ts`](../frontend/src/lib/workspace.ts) | Authenticated dashboard proxy and browser API client. |
-| [`bin/openmeet`](../bin/openmeet), [`compose.yaml`](../compose.yaml) | Operator CLI and Compose deployment. |
+| [`apps/api/openmeet_api/main.py`](../apps/api/openmeet_api/main.py), [`apps/api/openmeet_api/worker.py`](../apps/api/openmeet_api/worker.py) | API factory, lifespan reconciliation, `/health`, and concurrent background worker. |
+| [`apps/api/openmeet_api/core/`](../apps/api/openmeet_api/core/), [`apps/api/openmeet_api/jobs/`](../apps/api/openmeet_api/jobs/) | Configuration, encrypted credentials, PostgreSQL migrations, and leased job queue. |
+| [`apps/api/openmeet_api/transports/`](../apps/api/openmeet_api/transports/) | `MeetingTransport` contracts, Recall.ai adapter, and webhook signature verification. |
+| [`apps/api/openmeet_api/features/meetings/`](../apps/api/openmeet_api/features/meetings/), [`apps/api/openmeet_api/static/meeting-agent.js`](../apps/api/openmeet_api/static/meeting-agent.js) | Meeting routes, session lifecycle, wake-word detection, live replies, summaries, and browser playback. |
+| [`apps/api/openmeet_api/features/knowledge/`](../apps/api/openmeet_api/features/knowledge/), [`apps/api/openmeet_api/features/agent/`](../apps/api/openmeet_api/features/agent/) | Document upload, isolated PDF extraction, pgvector search, answer graph, and Realtime TTS. |
+| [`apps/api/migrations/`](../apps/api/migrations/), [`apps/api/tests/`](../apps/api/tests/) | Database schema and backend test suite. |
+| [`apps/web/src/app/page.tsx`](../apps/web/src/app/page.tsx), [`apps/web/src/features/`](../apps/web/src/features/) | Feature-sliced Next.js dashboard views (`auth`, `meetings`, `knowledge`, `settings`). |
+| [`apps/web/src/app/api/workspace/`](../apps/web/src/app/api/workspace/), [`apps/web/src/lib/api.ts`](../apps/web/src/lib/api.ts) | Authenticated dashboard proxy and browser API client. |
+| [`infra/`](../infra/), [`compose.yaml`](../compose.yaml), [`bin/openmeet`](../bin/openmeet) | Hybrid dev Compose stack, production Compose deployment, and operator CLI. |
 
 ## Support and verification
 

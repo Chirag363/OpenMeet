@@ -31,7 +31,7 @@ Copy [`.env.example`](../.env.example) to `.env` for Compose. Use the same datab
 | `OPENMEET_DB_PASSWORD` | Compose database password. Required for the bundled database and separate from the operator token. |
 | `OPENMEET_DATABASE_URL` | API and worker database DSN outside Compose. The bundled stack sets its own DSN. A blank DSN runs the API in memory. The worker requires a database. |
 | `OPENMEET_ENABLE_KNOWLEDGE` | API and worker. Defaults to `1`. Set `0` to skip knowledge features and their migrations. Existing knowledge data stays in PostgreSQL. |
-| `OPENMEET_CREDENTIALS_FILE` | API and worker. Defaults to `../.openmeet/provider-keys.bin` relative to the process working directory. Compose sets `/var/lib/openmeet/provider-keys.bin` on the shared `credentials` volume. |
+| `OPENMEET_CREDENTIALS_FILE` | API and worker. Defaults to `../../.openmeet/provider-keys.bin` relative to `apps/api/` (repo root `.openmeet/provider-keys.bin`). Compose sets `/var/lib/openmeet/provider-keys.bin` on the shared `credentials` volume. |
 | `RECALL_REGION` | Defaults to `us-west-2`. Use your workspace region. The adapter accepts `us-east-1`, `us-west-2`, `eu-central-1`, and `ap-northeast-1`. |
 | `RECALL_API_KEY`, `RECALL_WEBHOOK_SECRET` | Set both for environment-based setup, or leave both blank and save them in the dashboard. Use the workspace verification secret in `whsec_…` format. |
 | `RECALL_LEGACY_LIFECYCLE_SECRET` | Optional separate `whsec_…` signing secret for lifecycle callbacks using legacy Svix headers. |

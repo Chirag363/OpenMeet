@@ -233,6 +233,11 @@ async def test_key(request: Request, response: Response) -> dict:
             if not key:
                 raise ValueError("Enter a key to test")
             await check_recall(client, values.recall_region or keys.recall_region, key)
+        elif body.provider in ("composio", "treg"):
+            key = body.key or getattr(keys.saved, f"{body.provider}_key")
+            if not key:
+                raise ValueError("Enter a key to test")
+            await request.app.state.connectors.check(body.provider, key)
         elif provider := PROVIDERS.get(body.provider):
             key = body.key or keys.ai_key(body.provider)
             url = provider.base_url or values.custom_base_url

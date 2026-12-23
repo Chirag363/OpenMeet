@@ -17,6 +17,8 @@ from openmeet_api.core.credentials import CredentialStore
 from openmeet_api.core.db import Postgres
 from openmeet_api.features.agent.answer import AnswerInput, answer_graph
 from openmeet_api.features.agent.speech import synthesize
+from openmeet_api.features.connectors.routes import router as connectors_router
+from openmeet_api.features.connectors.tools import Connectors, Toolbox
 from openmeet_api.features.knowledge.embeddings import embed
 from openmeet_api.features.knowledge.routes import router as knowledge_router
 from openmeet_api.features.knowledge.store import KnowledgeStore
@@ -85,6 +87,7 @@ def create_app(
                 ))
                 app.state.credentials = keys
                 app.state.http = client
+                app.state.connectors = Connectors(client, keys)
                 provider = transport or RecallTransport(
                     client, region=keys.recall_region, api_key=keys.recall_api_key,
                 )
@@ -94,9 +97,13 @@ def create_app(
             app.state.transport_override = transport
 
             async def answer(ai: AI, evidence: AnswerInput) -> str:
-                graph = answer_graph(client, ai.chat)
+                toolbox = Toolbox(app.state.connectors, in_meeting=True)
+                graph = answer_graph(client, ai.chat, toolbox)
                 with tracing_context(enabled=False):
-                    return (await graph.ainvoke(evidence))["answer"]
+                    async with asyncio.timeout(40):
+                        text = (await graph.ainvoke(evidence))["answer"]
+                evidence["used"] = toolbox.used
+                return text
 
             async def speak(ai: AI, text: str) -> bytes:
                 if ai.speech is None:
@@ -131,6 +138,7 @@ def create_app(
     app = FastAPI(title="OpenMeet", lifespan=lifespan, redirect_slashes=False)
     app.include_router(router)
     app.include_router(knowledge_router)
+    app.include_router(connectors_router)
     app.include_router(screens_router)  # Last: its asset route matches any single name.
 
     @app.exception_handler(DatabaseError)

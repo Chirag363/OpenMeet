@@ -158,6 +158,7 @@ class LiveReplies:
             {"id": item["id"], "filename": item["filename"], "page": item["page"]}
             for index, item in enumerate(evidence["sources"], 1) if str(index) in source_ids
         ]
+        citations += [{"id": name, "filename": name, "page": None} for name in evidence.get("used", [])]
         spoken = source_marker.sub("", text).strip()
         if not spoken:
             session.answer_status = "answer_failed"

@@ -11,6 +11,7 @@ import {
   Loader2,
   LogOut,
   Menu,
+  Plug,
   Radio,
   Settings2,
   Video,
@@ -30,6 +31,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { SignInPanel } from "@/features/auth/SignInPanel";
+import { ConnectorsView } from "@/features/connectors/ConnectorsView";
 import { Knowledge } from "@/features/knowledge/KnowledgeView";
 import { JoinMeetingForm } from "@/features/meetings/JoinMeetingForm";
 import { MeetingDetail } from "@/features/meetings/MeetingDetail";
@@ -51,7 +53,7 @@ import {
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-type ConsoleView = "meetings" | "knowledge" | "settings";
+type ConsoleView = "meetings" | "knowledge" | "connectors" | "settings";
 
 const VIEW_META: Record<
   ConsoleView,
@@ -68,6 +70,12 @@ const VIEW_META: Record<
     title: "Knowledge Vaults",
     subtitle: "Manage pgvector documents and call-shareable spoken answer policies",
     icon: Database,
+  },
+  connectors: {
+    label: "Connectors",
+    title: "Connectors",
+    subtitle: "Let OpenMeet look things up in your apps and on the web",
+    icon: Plug,
   },
   settings: {
     label: "Settings",
@@ -86,7 +94,7 @@ function isSettledArchive(session: Session, databaseConfigured: boolean) {
 }
 
 function parseView(raw: string | null): ConsoleView {
-  if (raw === "knowledge" || raw === "settings" || raw === "meetings") return raw;
+  if (raw === "knowledge" || raw === "connectors" || raw === "settings" || raw === "meetings") return raw;
   return "meetings";
 }
 
@@ -518,7 +526,7 @@ function ConsoleInner() {
 
         {/* Navigation */}
         <nav aria-label="Workspace" className="flex flex-col gap-1">
-          {(["meetings", "knowledge", "settings"] as const).map((section) => {
+          {(["meetings", "knowledge", "connectors", "settings"] as const).map((section) => {
             const meta = VIEW_META[section];
             const Icon = meta.icon;
             const currentNav = view === section;
@@ -707,6 +715,16 @@ function ConsoleInner() {
                     </p>
                   </section>
                 )}
+              </motion.div>
+            ) : view === "connectors" ? (
+              <motion.div
+                key="connectors"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2 }}
+              >
+                <ConnectorsView aiConfigured={settings.ai_configured} />
               </motion.div>
             ) : view === "settings" ? (
               <motion.div

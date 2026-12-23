@@ -475,8 +475,9 @@ export function MeetingDetail({
                           variant="outline"
                           className="border-line-strong bg-surface-sunken font-mono text-[10px] text-ink-2"
                         >
-                          <FileText className="mr-1 size-3 text-primary" aria-hidden="true" />[
-                          {source.id}] {source.filename}
+                          <FileText className="mr-1 size-3 text-primary" aria-hidden="true" />
+                          {source.id !== source.filename && `[${source.id}] `}
+                          {source.filename}
                           {source.page ? `, p. ${source.page}` : ""}
                         </Badge>
                       ))}

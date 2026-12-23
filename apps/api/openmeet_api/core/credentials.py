@@ -27,6 +27,12 @@ class ProviderKeys(BaseModel):
     meta_key: str = Field(**SECRET, pattern=r"^[!-~]*$")
     opencode_key: str = Field(**SECRET, pattern=r"^[!-~]*$")
     custom_key: str = Field(**SECRET, pattern=r"^[!-~]*$")
+    composio_key: str = Field(**SECRET, pattern=r"^[!-~]*$")
+    treg_key: str = Field(**SECRET, pattern=r"^[!-~]*$")
+    composio_apps: str = Field(default="", max_length=300, pattern=r"^[a-z_,]*$")
+    # Off by default, because anyone in the call can ask and everyone hears the answer.
+    composio_in_meetings: bool = False
+    treg_in_meetings: bool = False
     recall_region: str = ""
     custom_base_url: str = Field(default="", max_length=300)
     # A blank provider means automatic, and a blank model means that provider's default.

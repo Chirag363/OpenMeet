@@ -10,7 +10,8 @@ Set `OPENMEET_PUBLIC_URL` to the public HTTPS origin reachable by Recall. Point 
 | --- | --- | --- |
 | `/transport/recall/lifecycle` | `POST` | Bot lifecycle events. Registering this URL in the Recall dashboard gives instant status updates. Without it, OpenMeet checks the bot status with Recall every few seconds. |
 | `/transport/recall/transcript` | `POST` | Live transcript data. OpenMeet registers this URL for each bot it creates. |
-| `/transport/agent.js` | `GET` | Playback page script. |
+| `/transport/agent.js`, `/transport/agent.css`, `/transport/*.woff2` | `GET` | Script, styles, and fonts for the pages shown in the call. |
+| `/transport/agent/{session_id}/state`, `/transport/stage/{session_id}`, `/transport/stage/{session_id}/state` | `GET` | What the bot's tile and shared screen show. The shared screen has its own token, which cannot fetch audio. |
 | `/transport/agent/{session_id}` | `GET` | Load the playback page. |
 | `/transport/agent/{session_id}/audio` | `GET` | Fetch the next clip using the meeting agent token. |
 | `/transport/agent/{session_id}/audio/{clip_id}` | `POST` | Report playback completion using the meeting agent token. |
@@ -52,6 +53,7 @@ For a separate PostgreSQL deployment, configure the API and worker with a DSN an
 - **Knowledge.** An upload can be a PDF with selectable text, Markdown, or UTF-8 text up to 5 MiB. PDFs must be unlocked and have at most 100 pages. Extraction has a 20-second deadline, a 512 MiB address-space limit, and a 20-second CPU budget. All documents are limited to 300,000 extracted text characters and 400 chunks. Successful indexing discards the upload binary. Deleting a document removes its chunks from future retrieval. Past answers and their citations remain with their meeting.
 - **Spoken access.** New and previously existing bases start private for meetings. Approve a base in **Knowledge bases** to allow answers from its indexed content. Only attach material that the whole call is allowed to hear. End the meeting before changing spoken access for its attached base.
 - **Live answers.** A recent pending question can resume after an API restart when the session returns to listening. The pending window is 90 seconds. Questions asked while the bot is busy are recorded as skipped. The dashboard shows the latest skipped question. Clip handoff is one-time. A playback acknowledgment confirms the audio element ended, and someone in the call should confirm the reply was audible.
+- **Connectors.** Composio and Treg are optional and read-only. When a question needs them, the search terms go to that service and the results go to your AI provider. They stay off in meetings until you turn them on, because anyone in the call can ask and everyone hears the answer.
 - **Archives and worker.** The dashboard lists up to 200 recent meetings and shows a recent transcript window of up to 300 turns. Download retrieves the complete persisted transcript. The worker processes one summary and one index job concurrently and logs wait and processing time by type. A summary uses up to four transcript sections plus a merge, with a size limit per request. If a transcript is too large, use its full download. Late transcript events can queue a replacement and the dashboard labels the older summary **Previous version**.
 
 The default transcription configuration is English. Use the [platform verification checklist](transport-test.md) before relying on other account, admission, or capture scenarios.

@@ -46,28 +46,44 @@ class AI:
     embedding: Endpoint | None = None
 
 
+MAX_TOOL_ROUNDS = 4
+
+
 async def complete(
     client: httpx.AsyncClient, endpoint: Endpoint, system: str, user: str, *,
-    max_tokens: int, timeout: float, schema: dict | None = None,
+    max_tokens: int, timeout: float, schema: dict | None = None, toolbox=None,
 ) -> str:
-    body: dict = {
-        "model": endpoint.model,
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        "max_completion_tokens": max_tokens,
-    }
+    """One chat reply. With a toolbox, the model may call its tools a few times first."""
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    body: dict = {"model": endpoint.model, "messages": messages, "max_completion_tokens": max_tokens}
     if effort := PROVIDERS[endpoint.provider].effort:
         body["reasoning_effort"] = effort
     if schema:
         body["response_format"] = {
             "type": "json_schema", "json_schema": {"name": "result", "strict": True, "schema": schema},
         }
-    response = await client.post(
-        f"{endpoint.base_url}/chat/completions",
-        headers={"Authorization": f"Bearer {endpoint.key}"} if endpoint.key else {},
-        json=body, timeout=timeout,
-    )
-    response.raise_for_status()
-    return response.json()["choices"][0]["message"].get("content") or ""
+    for remaining in range(MAX_TOOL_ROUNDS if toolbox else 0, -1, -1):
+        body.pop("tools", None)
+        if remaining:
+            body["tools"] = toolbox.definitions
+        response = await client.post(
+            f"{endpoint.base_url}/chat/completions",
+            headers={"Authorization": f"Bearer {endpoint.key}"} if endpoint.key else {},
+            json=body, timeout=timeout,
+        )
+        response.raise_for_status()
+        message = response.json()["choices"][0]["message"]
+        calls = message.get("tool_calls")
+        if not calls or not remaining:
+            break
+        # Send the message back untouched: some models attach a signature to each call and check it.
+        messages.append(message)
+        for call in calls:
+            messages.append({
+                "role": "tool", "tool_call_id": call["id"],
+                "content": await toolbox.run(call["function"]["name"], call["function"]["arguments"]),
+            })
+    return message.get("content") or ""
 
 
 def explain(error: Exception) -> str:

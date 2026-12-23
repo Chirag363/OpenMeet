@@ -25,3 +25,9 @@ def identify_platform(url: str) -> Platform:
     ):
         return Platform.ZOOM
     raise ValueError("Enter a Google Meet or Zoom HTTPS join link")
+
+
+def meeting_key(url: str) -> str:
+    """The same meeting gives the same key, whatever subdomain, passcode, or account hint the link carries."""
+    platform, parts = identify_platform(url), urlsplit(url)
+    return f"{platform.value}:{parts.path.strip('/').removeprefix('j/')}"

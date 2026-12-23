@@ -780,6 +780,12 @@ function ConsoleInner() {
                       toast.success("Bot status refreshed");
                     })
                   }
+                  onShare={(session, share) =>
+                    void perform("share", async () => {
+                      setMeeting(await api<Session>(`sessions/${session.id}/share`, share ? "POST" : "DELETE"));
+                      toast.success(share ? "Sharing answers in the meeting" : "Stopped sharing");
+                    })
+                  }
                   onRelease={(session) =>
                     void perform("release", async () => {
                       const updated = await api<Session>(

@@ -12,6 +12,7 @@ import {
   Loader2,
   Lock,
   Mic,
+  MonitorUp,
   PhoneOff,
   Radio,
   RefreshCw,
@@ -100,6 +101,7 @@ export function MeetingDetail({
   refreshing,
   onStop,
   onRecover,
+  onShare,
   onRelease,
   onRetrySummary,
   onRefresh,
@@ -114,6 +116,7 @@ export function MeetingDetail({
   refreshing: boolean;
   onStop: (session: Session) => void;
   onRecover: (session: Session) => void;
+  onShare: (session: Session, share: boolean) => void;
   onRelease: (session: Session) => void;
   onRetrySummary: (session: Session) => void;
   onRefresh: (session: Session) => void;
@@ -309,6 +312,22 @@ export function MeetingDetail({
                   type="button"
                   variant="outline"
                   size="sm"
+                  disabled={!!busy || current.status !== "listening"}
+                  onClick={() => onShare(current, !current.sharing)}
+                  className="rounded-lg border-line-strong bg-surface-sunken hover:bg-surface-raised"
+                >
+                  {busy === "share" ? (
+                    <Loader2 data-icon="inline-start" className="animate-spin" />
+                  ) : (
+                    <MonitorUp data-icon="inline-start" />
+                  )}
+                  {current.sharing ? "Stop sharing" : "Share answers on screen"}
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
                   disabled={!!busy || current.status === "starting"}
                   onClick={() => onRecover(current)}
                   className="rounded-lg border-line-strong bg-surface-sunken hover:bg-surface-raised"
@@ -443,6 +462,11 @@ export function MeetingDetail({
                       </p>
                     )}
                   <p className="text-sm leading-relaxed text-ink-1">{current.answer}</p>
+                  {current.answer_ms != null && (
+                    <p className="mt-2 text-xs text-ink-4">
+                      Ready to speak in {(current.answer_ms / 1000).toFixed(1)}s
+                    </p>
+                  )}
                   {!!current.answer_sources?.length && (
                     <div className="mt-3 flex flex-wrap gap-2" aria-label="Sources">
                       {current.answer_sources.map((source) => (

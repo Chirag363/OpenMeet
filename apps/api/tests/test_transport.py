@@ -50,6 +50,12 @@ class FakeTransport:
     async def leave(self, bot_id):
         self.leaves.append(bot_id)
 
+    async def start_screenshare(self, bot_id, url):
+        self.shared = url
+
+    async def stop_screenshare(self, bot_id):
+        self.shared = None
+
     async def recover(self, session_id, bot_id):
         return None
 
@@ -166,6 +172,55 @@ def test_meeting_flow_from_admission_to_playback_and_leave():
         ended = lifecycle("call_ended", session_id, provider.id, 4, "bot_received_leave_call")
         assert send_event(client, "lifecycle", "ended", ended).status_code == 204
         assert client.get(path, headers=OPERATOR).json()["status"] == "ended"
+
+
+def test_stop_cancels_audio_and_the_shared_screen_is_read_only():
+    async def answer(ai, evidence):
+        return "The release is Friday. [S9]"
+
+    async def speak(ai, text):
+        return to_wav(b"\0\0" * 16)
+
+    provider, session_id = FakeTransport(), uuid4()
+    path = f"/transport/sessions/{session_id}"
+    app = create_app(replace(SETTINGS, ai_keys={"openai": "key"}), provider, replies=LiveReplies(answer, speak))
+
+    def say(client, delivery, text, at):
+        event = transcript(session_id, provider.id, "Sam", text, at)
+        assert send_event(client, "transcript", delivery, event).status_code == 204
+
+    with TestClient(app) as client:
+        client.put(path, json=MEET, headers=OPERATOR)
+        assert client.post(f"{path}/share", headers=OPERATOR).status_code == 409
+        send_event(client, "lifecycle", "on", lifecycle("in_call_recording", session_id, provider.id, 3))
+        assert client.post(f"{path}/share", headers=OPERATOR).json()["sharing"] is True
+        page, token = provider.shared.split("#")
+        page = page.removeprefix(SETTINGS.public_url)
+        stage = {"Authorization": f"Bearer {token}"}
+        agent = {"Authorization": f"Bearer {provider.joins[0].agent_url.split('#')[1]}"}
+        assert client.get(page).status_code == 200
+        assert client.get(f"{page}/state").status_code == 401
+        assert client.get(f"/transport/agent/{session_id}/audio", headers=stage).status_code == 401
+
+        say(client, "q1", "OpenMeet, when is the release?", 5)
+        deadline = time.monotonic() + 2
+        while client.get(path, headers=OPERATOR).json()["answer_status"] != "ready" and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert client.get(f"/transport/agent/{session_id}/audio", headers=agent).status_code == 200
+        state = client.get(f"{page}/state", headers=stage).json()
+        assert (state["state"], state["answer"]) == ("speaking", "The release is Friday.")
+        assert state["clip"] and state["captions"][-1]["text"] == "OpenMeet, when is the release?"
+
+        say(client, "s1", "stop", 8)
+        state = client.get(f"/transport/agent/{session_id}/state", headers=agent).json()
+        assert (state["state"], state["clip"]) == ("listening", None)
+        snapshot = client.get(path, headers=OPERATOR).json()
+        assert (snapshot["answer_status"], snapshot["playback"]) == ("stopped", "cancelled")
+
+        assert client.delete(f"{path}/share", headers=OPERATOR).json()["sharing"] is False
+        assert provider.shared is None
+        assert client.get("/transport/archivo.woff2").headers["content-type"] == "font/woff2"
+        assert client.get("/transport/secrets.txt").status_code == 404
 
 
 def test_uncertain_join_waits_for_provider_and_preserves_denial():

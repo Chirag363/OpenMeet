@@ -208,6 +208,14 @@ export function SettingsView({
             onToggle={() => toggleReveal("recall_webhook_secret")}
           />
 
+          <TextField
+            name="wake_names"
+            label="Other names it answers to (optional)"
+            placeholder="Jarvis, Notetaker"
+            value={choices.wake_names}
+            onChange={(wake_names) => setChoices((prev) => ({ ...prev, wake_names }))}
+          />
+
           <Separator className="my-2 bg-fill-strong" />
 
           <div>

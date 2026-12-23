@@ -18,10 +18,10 @@ class RecallTransport:
         self.base_url = f"https://{region}.recall.ai/api/v1"
         self.headers = {"Authorization": f"Token {api_key}", "Accept": "application/json"}
 
-    async def _post(self, path: str, body: dict | None = None) -> httpx.Response:
+    async def _post(self, path: str, body: dict | None = None, method: str = "POST") -> httpx.Response:
         try:
-            response = await self.client.post(
-                f"{self.base_url}{path}", json=body, headers=self.headers
+            response = await self.client.request(
+                method, f"{self.base_url}{path}", json=body, headers=self.headers
             )
         except httpx.RequestError:
             raise TransportError(uncertain=True) from None
@@ -69,6 +69,13 @@ class RecallTransport:
 
     async def leave(self, bot_id: UUID) -> None:
         await self._post(f"/bot/{bot_id}/leave_call/")
+
+    async def start_screenshare(self, bot_id: UUID, url: str) -> None:
+        await self._post(f"/bot/{bot_id}/output_media/", {"screenshare": {"kind": "webpage", "config": {"url": url}}})
+
+    async def stop_screenshare(self, bot_id: UUID) -> None:
+        # Names only the screen, so the camera page that plays the bot's voice keeps running.
+        await self._post(f"/bot/{bot_id}/output_media/", {"screenshare": True}, method="DELETE")
 
     async def recover(self, session_id: UUID, bot_id: UUID | None) -> MeetingEvent | None:
         path = f"/bot/{bot_id}/" if bot_id else "/bot/"

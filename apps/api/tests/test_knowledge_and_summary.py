@@ -10,7 +10,8 @@ from openmeet_api.features.knowledge.content import DocumentError, extract_chunk
 from openmeet_api.core.ai import Endpoint
 from openmeet_api.features.knowledge.embeddings import embed
 from openmeet_api.features.knowledge.pdf import extract_pdf_chunks
-from openmeet_api.features.meetings.conversation import addressed_question
+from openmeet_api.features.meetings.conversation import addressed_question, asks_to_stop
+from openmeet_api.features.meetings.links import meeting_key
 from openmeet_api.features.meetings.replies import LiveReplies
 from openmeet_api.features.meetings.session import Session
 from openmeet_api.features.meetings.summary import summarize
@@ -31,24 +32,24 @@ def test_wake_name_and_question_can_arrive_in_separate_utterances():
     wake = Utterance(1, "Sam", "Hey OpenMeet.", 1.0, 1.5)
     question = Utterance(1, "Sam", "What did we decide?", 2.0, 3.0)
     interloper = Utterance(2, "Lee", "What did we decide?", 2.0, 3.0)
-    assert addressed_question(question, "OpenMeet", wake) == "What did we decide?"
-    assert addressed_question(interloper, "OpenMeet", wake) is None
+    assert addressed_question(question, ["OpenMeet"], wake) == "What did we decide?"
+    assert addressed_question(interloper, ["OpenMeet"], wake) is None
 
 
 @pytest.mark.parametrize("text", ["Hello OpenMeet, can you hear me?", "open meat can you hear me?", "Hi, open meet. Can you hear me?",
                                   "hello open mate can you hear me?", "hello hello openmeet can you hear me?"])
 def test_wake_name_survives_greetings_and_caption_mistakes(text):
-    assert addressed_question(Utterance(1, "Sam", text, 1.0, 2.0), "OpenMeet").lower() == "can you hear me?"
+    assert addressed_question(Utterance(1, "Sam", text, 1.0, 2.0), ["OpenMeet"]).lower() == "can you hear me?"
 
 
 @pytest.mark.parametrize("text", ["open meetings are fun", "open the door", "we should open meet today", "open mic night"])
 def test_similar_words_do_not_wake_the_bot(text):
-    assert addressed_question(Utterance(1, "Sam", text, 1.0, 2.0), "OpenMeet") is None
+    assert addressed_question(Utterance(1, "Sam", text, 1.0, 2.0), ["OpenMeet"]) is None
 
 
 def test_follow_up_needs_the_same_speaker_a_question_and_a_recent_turn():
     def ask(text, speaker=1, at=20.0):
-        return addressed_question(Utterance(speaker, "Sam", text, at, at + 1), "OpenMeet", None, (1, 5.0))
+        return addressed_question(Utterance(speaker, "Sam", text, at, at + 1), ["OpenMeet"], None, (1, 5.0))
 
     assert ask("can you answer any of my questions") == "can you answer any of my questions"
     assert ask("I think Friday works") is None
@@ -159,3 +160,25 @@ def test_live_answers_scope_retrieval_and_voice_citations(use_knowledge):
 def test_pdf_subprocess_reports_invalid_document():
     with pytest.raises(DocumentError, match="PDF"):
         asyncio.run(extract_pdf_chunks(b"not a valid pdf"))
+
+
+@pytest.mark.parametrize(("text", "talking", "expected"), [
+    ("OpenMeet, stop", None, True), ("open mate stop talking please", None, True), ("stop", (1, 0.5), True),
+    ("stop", None, False), ("stop", (2, 0.5), False), ("OpenMeet, stop the release", None, False),
+    ("never mind", (1, 0.5), True), ("enough people agreed", (1, 0.5), False),
+])
+def test_stop_needs_the_name_or_an_ongoing_exchange(text, talking, expected):
+    assert asks_to_stop(Utterance(1, "Sam", text, 1.0, 2.0), ["OpenMeet"], talking) is expected
+
+
+def test_extra_wake_names():
+    ask = Utterance(1, "Sam", "Jarvis, what is next?", 1.0, 2.0)
+    assert addressed_question(ask, ["OpenMeet"]) is None
+    assert addressed_question(ask, ["OpenMeet", "Jarvis"]) == "what is next?"
+
+
+def test_links_to_the_same_meeting_share_a_key():
+    zoom = {meeting_key(url) for url in (
+        "https://zoom.us/j/12345678901", "https://us05web.zoom.us/j/12345678901?pwd=abc", "https://zoom.us/j/12345678901/")}
+    assert zoom == {"zoom:12345678901"}
+    assert meeting_key("https://meet.google.com/abc-defg-hij?authuser=1") == "google_meet:abc-defg-hij"

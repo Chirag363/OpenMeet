@@ -28,6 +28,9 @@ export type Session = SessionItem & {
   answer: string | null;
   answer_status: string | null;
   answer_sources: Source[];
+  /** From hearing the question to having audio ready. */
+  answer_ms: number | null;
+  sharing: boolean;
   knowledge_id: string | null;
   summary?: Summary | null;
   summary_status?: string | null;
@@ -54,6 +57,7 @@ const labels: Record<string, string> = {
   pending: "Waiting to answer",
   interrupted: "Answer interrupted",
   cancelled: "Cancelled",
+  stopped: "Stopped on request",
   queued: "Voice queued",
   delivered: "Sent to playback agent",
   played: "Playback agent confirmed",

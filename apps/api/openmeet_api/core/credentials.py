@@ -33,6 +33,7 @@ class ProviderKeys(BaseModel):
     chat_provider: str = ""
     chat_model: str = Field(default="", max_length=120, pattern=r"^[!-~]*$")
     speech_provider: str = ""
+    wake_names: str = Field(default="", max_length=120)  # Comma-separated, in addition to the bot's name.
     embedding_provider: str = ""
 
     @model_validator(mode="after")
@@ -117,6 +118,10 @@ class CredentialStore:
     def ai(self) -> AI | None:
         chat = self._endpoint("chat")
         return AI(chat, self._endpoint("speech"), self._endpoint("embedding")) if chat else None
+
+    @property
+    def wake_names(self) -> tuple[str, ...]:
+        return tuple(name.strip() for name in self.saved.wake_names.split(",") if name.strip())
 
     @property
     def embedding(self) -> Endpoint | None:

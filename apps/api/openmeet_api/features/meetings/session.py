@@ -1,14 +1,18 @@
 import asyncio
 import hashlib
+import hmac
+import re
 import secrets
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
-from openmeet_api.features.meetings.conversation import addressed_question, only_named
+from openmeet_api.features.meetings.conversation import addressed_question, asks_to_stop, only_named
+from openmeet_api.features.meetings.links import meeting_key
 from openmeet_api.transports.base import BotSpec, MeetingEvent, MeetingTransport, Platform, Status, StatusChange
 from openmeet_api.transports.base import TransportError, Utterance
 
@@ -24,6 +28,7 @@ class Clip:
     data: bytes
     media_type: str = "audio/mpeg"
     id: UUID = field(default_factory=uuid4)
+    question_id: str | None = None
     status: str = "queued"
     expires_at: float = field(default_factory=lambda: time.monotonic() + 60)
 
@@ -60,12 +65,15 @@ class Session:
     question_received_at: datetime | None = None
     greeting_id: str | None = None  # The pending question is only the bot's name. A real question replaces it.
     talking_with: tuple[int, float] | None = None
+    aliases: tuple[str, ...] = ()
     skipped_question: str | None = None
     attempted_question_id: str | None = None
     answer_question: str | None = None
     answer: str | None = None
     answer_status: str | None = None
     answer_sources: list[dict] = field(default_factory=list)
+    answer_ms: int | None = None  # From hearing the question to having audio ready.
+    sharing: bool = False
     lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     def __post_init__(self):
@@ -74,6 +82,40 @@ class Session:
 
     def authenticates(self, token: str) -> bool:
         return secrets.compare_digest(self.agent_token_digest, hashlib.sha256(token.encode()).digest())
+
+    @property
+    def stage_token(self) -> str:
+        """Opens the shared screen page only. It is shown to a meeting, so it must not work as the agent token."""
+        return hmac.digest(self.agent_token_digest, b"openmeet-stage", "sha256").hex()
+
+    def authenticates_stage(self, token: str) -> bool:
+        return secrets.compare_digest(self.stage_token.encode(), token.encode())
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return (self.name, *self.aliases)
+
+    def screen(self) -> dict:
+        """The public state of the conversation, for the pages people in the call can see."""
+        clip = self.clip if self.clip and self.clip.status in ("queued", "delivered") else None
+        if clip and clip.status == "delivered":
+            state = "speaking"
+        elif clip or self.answer_status in ("pending", "thinking", "preparing_audio"):
+            state = "thinking"
+        else:
+            state = "listening"
+        # Until its own answer exists, a new question must not appear above the previous answer.
+        current = self.answer if self.answer_question == self.latest_question else None
+        return {
+            "state": state,
+            "clip": str(clip.id) if clip and clip.status == "delivered" else None,
+            "question": self.latest_question,
+            "answer": source_marker.sub("", current).strip() if current else None,
+            "sources": self.answer_sources if current else [],
+            "captions": [
+                {"speaker": turn.speaker or "Participant", "text": turn.text} for turn in list(self.utterances)[-2:]
+            ],
+        }
 
     @property
     def agent_ready(self) -> bool:
@@ -105,10 +147,12 @@ class Session:
     def detect_question(self, utterance: Utterance) -> tuple[str, str] | None:
         if self.status.terminal or self.leave_requested or utterance.start_seconds < self.latest_question_start:
             return None
+        if asks_to_stop(utterance, self.names, self.talking_with):
+            return None
         previous = self.utterances[-1] if self.utterances else None
-        question = addressed_question(utterance, self.name, previous, self.talking_with)
+        question = addressed_question(utterance, self.names, previous, self.talking_with)
         if question is None:
-            if not only_named(utterance, self.name) or self.question_delivery_id:
+            if not only_named(utterance, self.names) or self.question_delivery_id:
                 return None
             question = utterance.text.strip()
         # A question asked while the last answer is still being spoken waits its turn. See LiveReplies.update.
@@ -129,7 +173,7 @@ class Session:
                     self.latest_question = text
                     self.latest_question_start = change.start_seconds
                     self.question_delivery_id = event.delivery_id
-                    self.greeting_id = event.delivery_id if only_named(change, self.name) else None
+                    self.greeting_id = event.delivery_id if only_named(change, self.names) else None
                     self.question_received_at = received_at
                     self.answer_status = "pending"
         else:
@@ -153,6 +197,9 @@ class Session:
             self.answer_status = "interrupted"
 
 
+source_marker = re.compile(r"\[S([1-9][0-9]*)\]")
+
+
 class ActiveSessionError(Exception):
     pass
 
@@ -164,6 +211,7 @@ class TransportProbe:
         self.transport = transport
         self.public_url = public_url
         self.store = store
+        self.aliases: Callable[[], tuple[str, ...]] = tuple
         self.sessions: dict[UUID, Session] = {}
 
     async def restore(self):
@@ -190,7 +238,7 @@ class TransportProbe:
         self, session_id: UUID, meeting_url: str, platform: Platform, name: str,
         knowledge_id: UUID | None = None,
     ) -> Session:
-        url_digest = hashlib.sha256(meeting_url.encode()).digest()
+        url_digest = hashlib.sha256(meeting_key(meeting_url).encode()).digest()
         existing = await self.get(session_id) or self.sessions.get(session_id)
         if existing is not None:
             if existing.url_digest != url_digest or existing.name != name or existing.knowledge_id != knowledge_id:
@@ -311,6 +359,7 @@ class TransportProbe:
             if session.bot_id not in (None, event.bot_id) or event.delivery_id in session.deliveries:
                 return None
             received_at = datetime.now(timezone.utc)
+            session.aliases = self.aliases()
             question = session.detect_question(event.content) if isinstance(event.content, Utterance) else None
             if self.store:
                 next_state = replace(

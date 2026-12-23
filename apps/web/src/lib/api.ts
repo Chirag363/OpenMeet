@@ -22,6 +22,7 @@ export type Settings = {
     speech_provider: string;
     embedding_provider: string;
     custom_base_url: string;
+    wake_names: string;
   };
   providers: AiProvider[];
   recall_region: string;

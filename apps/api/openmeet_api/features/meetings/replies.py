@@ -1,13 +1,14 @@
 import asyncio
+import json
 import logging
-import re
+import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from openmeet_api.core.ai import AI
 from openmeet_api.features.agent.answer import AnswerInput
-from openmeet_api.features.meetings.session import Clip, Session
+from openmeet_api.features.meetings.session import Clip, Session, source_marker
 from openmeet_api.transports.base import Status
 
 
@@ -19,7 +20,11 @@ FinishQuestion = Callable[[Session, str, str], Awaitable[None]]
 QUESTION_LIFETIME = timedelta(seconds=90)
 GREETING_PAUSE = timedelta(seconds=1.5)  # "Hey OpenMeet" is often followed by the question.
 logger = logging.getLogger("openmeet.replies")
-source_marker = re.compile(r"\[S([1-9][0-9]*)\]")
+
+
+def trace(event: str, session: Session, question_id: str | None, **fields) -> None:
+    """One JSON line per step. The question ID links the caption, the answer, and its playback. No speech content."""
+    logger.info(json.dumps({"event": event, "meeting": str(session.id), "question": question_id, **fields}))
 
 
 class LiveReplies:
@@ -82,6 +87,18 @@ class LiveReplies:
             session.attempted_question_id = None
             task.cancel()
 
+    async def stop(self, session: Session) -> None:
+        """Someone asked the bot to stop: drop the answer in progress and any audio, including what is playing."""
+        question_id = session.question_delivery_id
+        self.cancel(session)
+        if session.clip and session.clip.status in ("queued", "delivered"):
+            session.clip.data = b""
+            session.clip.status = "cancelled"
+        if question_id:
+            await self._finish_pending(session, question_id, "interrupted")
+        session.answer_status = "stopped"
+        trace("stopped", session, question_id)
+
     async def shutdown(self) -> None:
         tasks = tuple(self.tasks.values())
         for task in tasks:
@@ -109,6 +126,8 @@ class LiveReplies:
             await self._finish_pending(session, question_id, "failed")
 
     async def _reply(self, session: Session, ai: AI, evidence: AnswerInput, question_id: str) -> None:
+        start = time.monotonic()
+        heard = session.question_received_at
         sources = []
         if session.knowledge_id:
             if self.retrieve:
@@ -160,6 +179,7 @@ class LiveReplies:
             session.answer = text
             session.answer_sources = citations
             session.answer_status = "preparing_audio"
+        text_ms = round((time.monotonic() - start) * 1000)
         try:
             audio = await self.speak(ai, spoken)
         except Exception as error:
@@ -169,5 +189,9 @@ class LiveReplies:
         if session.status != Status.LISTENING:
             session.answer_status = "cancelled"
             return
-        session.clip = Clip(audio, media_type="audio/wav")
+        session.clip = Clip(audio, media_type="audio/wav", question_id=question_id)
         session.answer_status = "ready"
+        voice_ms = round((time.monotonic() - start) * 1000) - text_ms
+        session.answer_ms = round((datetime.now(timezone.utc) - heard).total_seconds() * 1000) if heard else None
+        trace("answered", session, question_id, provider=getattr(getattr(ai, "chat", None), "provider", None),
+              text_ms=text_ms, voice_ms=voice_ms, total_ms=session.answer_ms)

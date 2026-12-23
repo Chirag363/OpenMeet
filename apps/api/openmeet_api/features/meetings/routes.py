@@ -1,16 +1,13 @@
 import asyncio
-import html
 import json
 import secrets
 import time
 from dataclasses import asdict
-from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
@@ -19,9 +16,12 @@ from openmeet_api.core.config import TransportSettings
 from openmeet_api.core.credentials import CredentialStore, ProviderKeys
 from openmeet_api.features.agent.speech import synthesize
 from openmeet_api.features.knowledge.embeddings import embed
+from openmeet_api.features.meetings.conversation import asks_to_stop
 from openmeet_api.features.meetings.links import identify_platform
+from openmeet_api.features.meetings.replies import trace
+from openmeet_api.features.meetings.screens import STATIC
 from openmeet_api.features.meetings.session import ActiveSessionError, Clip, Session, TransportProbe
-from openmeet_api.transports.base import Status, TransportError
+from openmeet_api.transports.base import Status, TransportError, Utterance
 from openmeet_api.transports.recall.client import RecallTransport
 from openmeet_api.transports.recall.events import parse_event, verify_delivery
 
@@ -29,9 +29,6 @@ from openmeet_api.transports.recall.events import parse_event, verify_delivery
 router = APIRouter(prefix="/transport")
 bearer = HTTPBearer(auto_error=False)
 security = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
-static_dir = Path(__file__).resolve().parents[2] / "static"
-script_path = static_dir / "meeting-agent.js"
-style_path = static_dir / "meeting-agent.css"
 INVALID_SETTINGS = "Check the provider keys, models, Recall region, and signing secret"
 
 
@@ -88,7 +85,7 @@ def settings_status(request: Request) -> dict:
             for job, endpoint in (("chat", ai and ai.chat), ("speech", ai and ai.speech), ("embedding", keys.embedding))
         },
         "choices": keys.saved.model_dump(include={
-            "chat_provider", "chat_model", "speech_provider", "embedding_provider", "custom_base_url",
+            "chat_provider", "chat_model", "speech_provider", "embedding_provider", "custom_base_url", "wake_names",
         }),
         "providers": [
             {"id": name, "label": item.label, "configured": keys.has_provider(name),
@@ -146,6 +143,8 @@ def snapshot(session: Session) -> dict:
         "answer": session.answer,
         "answer_status": session.answer_status,
         "answer_sources": session.answer_sources,
+        "answer_ms": session.answer_ms,
+        "sharing": session.sharing,
         "transcript": [
             asdict(utterance) for utterance in sorted(session.utterances, key=lambda utterance: utterance.start_seconds)
         ],
@@ -192,7 +191,7 @@ async def check_public_url(request: Request) -> None:
         result = await request.app.state.http.get(f"{url}/transport/agent.js", timeout=10)
     except httpx.RequestError:
         raise ValueError(f"{url} is not reachable. Start your tunnel and update OPENMEET_PUBLIC_URL.") from None
-    if result.content != script_path.read_bytes():
+    if result.content != (STATIC / "meeting-agent.js").read_bytes():
         raise ValueError(f"{url} does not lead to this OpenMeet server. Update OPENMEET_PUBLIC_URL to your tunnel URL.")
 
 
@@ -381,6 +380,28 @@ async def stop(
     return snapshot(session)
 
 
+@router.post("/sessions/{session_id}/share")
+@router.delete("/sessions/{session_id}/share")
+async def share_screen(
+    session_id: UUID, request: Request, response: Response, probe: Annotated[TransportProbe, Depends(admin)],
+) -> dict:
+    response.headers.update(security)
+    session = await get_session(probe, session_id)
+    if session.status != Status.LISTENING or session.bot_id is None:
+        raise HTTPException(409, "Wait until the bot is listening in the call")
+    share = request.method == "POST"
+    try:
+        if share:
+            await probe.transport.start_screenshare(
+                session.bot_id, f"{probe.public_url}/transport/stage/{session.id}#{session.stage_token}")
+        else:
+            await probe.transport.stop_screenshare(session.bot_id)
+    except TransportError:
+        raise HTTPException(502, "Recall could not change screen sharing. Check that the host allows it.") from None
+    session.sharing = share
+    return snapshot(session)
+
+
 @router.post("/sessions/{session_id}/recover")
 async def recover(
     session_id: UUID, request: Request, response: Response, probe: Annotated[TransportProbe, Depends(admin)],
@@ -463,64 +484,11 @@ async def ingest(stream: str, request: Request) -> Response:
     if event is not None:
         session = await probe.receive(event)
         if session is not None:
-            request.app.state.replies.update(session, keys.ai)
+            replies = request.app.state.replies
+            if isinstance(event.content, Utterance) and asks_to_stop(event.content, session.names, session.talking_with):
+                await replies.stop(session)
+            replies.update(session, keys.ai)
     return Response(status_code=204)
-
-
-@router.get("/agent.js", include_in_schema=False)
-async def agent_script() -> FileResponse:
-    return FileResponse(script_path, media_type="text/javascript", headers=security)
-
-
-@router.get("/agent.css", include_in_schema=False)
-async def agent_style() -> FileResponse:
-    return FileResponse(style_path, media_type="text/css", headers=security)
-
-
-@router.get("/agent/{session_id}", include_in_schema=False)
-async def agent_page(session_id: UUID, request: Request) -> HTMLResponse:
-    _, probe = configured(request)
-    session = await get_session(probe, session_id)
-    title = html.escape(session.name)
-    bars = "".join('<span class="bar"></span>' for _ in range(18))
-    return HTMLResponse(
-        f"""<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{title} · OpenMeet</title>
-<link rel="stylesheet" href="/transport/agent.css">
-</head>
-<body data-state="listening">
-<div class="backdrop" aria-hidden="true"></div>
-<div class="grid-overlay" aria-hidden="true"></div>
-<main class="stage">
-<div class="mark" aria-hidden="true">
-<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
-<path d="M16 6 L27 25 L5 25 Z" fill="#F2F2ED" stroke="#F2F2ED" stroke-width="4" stroke-linejoin="round"/>
-<circle cx="16" cy="19" r="3" fill="#2B33FF"/>
-</svg>
-</div>
-<div class="identity">
-<h1>{title}</h1>
-<p class="subtitle">AI meeting assistant · synthesized voice</p>
-</div>
-<div class="status-pill" role="status" aria-live="polite">
-<span class="dot" aria-hidden="true"></span>
-<span id="agent-status-text">Listening</span>
-</div>
-<div class="waveform" aria-hidden="true">{bars}</div>
-<audio></audio>
-</main>
-<script src="/transport/agent.js" defer></script>
-</body>
-</html>""",
-        headers={
-            **security,
-            "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; media-src blob:; frame-ancestors 'none'; base-uri 'none'",
-        },
-    )
 
 
 @router.get("/agent/{session_id}/audio", include_in_schema=False)
@@ -541,4 +509,5 @@ async def acknowledge_audio(
 ) -> Response:
     if session.clip and session.clip.id == clip_id and session.clip.status == "delivered":
         session.clip.status = "played" if result.played else "failed"
+        trace("playback", session, session.clip.question_id, played=result.played)
     return Response(status_code=204, headers=security)

@@ -22,6 +22,7 @@ from openmeet_api.features.knowledge.routes import router as knowledge_router
 from openmeet_api.features.knowledge.store import KnowledgeStore
 from openmeet_api.features.meetings.replies import LiveReplies
 from openmeet_api.features.meetings.routes import router
+from openmeet_api.features.meetings.screens import router as screens_router
 from openmeet_api.features.meetings.session import TransportProbe
 from openmeet_api.features.meetings.store import MeetingStore
 from openmeet_api.transports.base import MeetingTransport, Status, TransportError
@@ -29,6 +30,9 @@ from openmeet_api.transports.recall.client import RecallTransport
 
 
 logger = logging.getLogger(__name__)
+logging.getLogger("openmeet").setLevel(logging.INFO)
+if not logging.getLogger("openmeet").handlers:
+    logging.getLogger("openmeet").addHandler(logging.StreamHandler())
 
 
 async def reconcile_meetings(probe, replies, keys):
@@ -85,6 +89,7 @@ def create_app(
                     client, region=keys.recall_region, api_key=keys.recall_api_key,
                 )
                 app.state.probe = TransportProbe(provider, settings_for_app.public_url, meeting_store)
+                app.state.probe.aliases = lambda: keys.wake_names
                 await app.state.probe.restore()
             app.state.transport_override = transport
 
@@ -126,6 +131,7 @@ def create_app(
     app = FastAPI(title="OpenMeet", lifespan=lifespan, redirect_slashes=False)
     app.include_router(router)
     app.include_router(knowledge_router)
+    app.include_router(screens_router)  # Last: its asset route matches any single name.
 
     @app.exception_handler(DatabaseError)
     async def database_error(request: Request, error: DatabaseError):

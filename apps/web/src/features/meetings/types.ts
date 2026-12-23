@@ -1,42 +1,6 @@
-import { api, type Source, type Summary } from "@/lib/api";
+import { api, type Session, type SessionItem, type TranscriptDownload } from "@/lib/api";
 
-export type SessionItem = {
-  id: string;
-  platform: string;
-  status: string;
-  name: string;
-  created_at?: string;
-};
-
-export type TranscriptTurn = {
-  speaker_id: number;
-  speaker: string | null;
-  text: string;
-  start_seconds: number;
-};
-
-export type Session = SessionItem & {
-  reason: string | null;
-  agent_ready: boolean;
-  provider_bot_id: string | null;
-  leave_accepted: boolean;
-  can_release_join: boolean;
-  playback: string | null;
-  latest_question: string | null;
-  skipped_question: string | null;
-  answer_question: string | null;
-  answer: string | null;
-  answer_status: string | null;
-  answer_sources: Source[];
-  /** From hearing the question to having audio ready. */
-  answer_ms: number | null;
-  sharing: boolean;
-  knowledge_id: string | null;
-  summary?: Summary | null;
-  summary_status?: string | null;
-  summary_error?: string | null;
-  transcript: TranscriptTurn[];
-};
+export type { Session, SessionItem };
 
 const labels: Record<string, string> = {
   starting: "Starting",
@@ -63,6 +27,13 @@ const labels: Record<string, string> = {
   played: "Playback agent confirmed",
   expired: "Playback unconfirmed",
   saved: "Saved answer",
+  agent_left: "The agent left before answering",
+  awaiting_approval: "Waiting for you",
+  private: "Private note",
+  speaking: "Speaking",
+  spoken: "Said in the call",
+  shown: "Shown on screen, voice failed",
+  rejected: "Dismissed",
   retrieval_failed: "Could not search the attached knowledge base",
   answer_save_failed: "Could not save the answer",
 };
@@ -133,9 +104,7 @@ export function formatTranscriptMarkdown(session: Session): string {
 }
 
 export async function exportTranscript(session: Session) {
-  const result = await api<{ name: string; transcript: TranscriptTurn[] }>(
-    `sessions/${session.id}/transcript`,
-  );
+  const result = await api<TranscriptDownload>(`sessions/${session.id}/transcript`);
   const text = result.transcript
     .map(
       (turn) =>

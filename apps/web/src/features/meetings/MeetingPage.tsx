@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
+import { MeetingActions } from "@/features/actions/MeetingActions";
 import { MeetingAgents } from "@/features/agents/MeetingAgents";
 import { useConsole } from "@/features/console/ConsoleProvider";
 import { usePoll } from "@/features/console/usePoll";
@@ -82,7 +83,14 @@ export function MeetingPage() {
       settings={settings}
       busy={busy}
       refreshing={refreshing}
-      agents={current && <MeetingAgents session={current} onChange={show} />}
+      agents={
+        current && (
+          <>
+            <MeetingActions key={current.id} meetingId={current.id} />
+            <MeetingAgents session={current} onChange={show} />
+          </>
+        )
+      }
       onStop={(session) => act("stop", session, "stop", "Leave request sent")}
       onRecover={(session) => act("recover", session, "recover", "Bot status refreshed")}
       onShare={(session, share) =>

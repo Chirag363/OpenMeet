@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Bot,
+  ClipboardCheck,
   Database,
   ListChecks,
   LogOut,
@@ -48,6 +49,13 @@ const PAGES: Record<Section, { href: string; label: string; title: string; subti
     subtitle: "Launch calls, monitor live transcription, and review cited replies",
     icon: Video,
   },
+  approvals: {
+    href: "/console/approvals",
+    label: "Approvals",
+    title: "Approvals",
+    subtitle: "Tickets, messages, and other work OpenMeet has drafted for you",
+    icon: ClipboardCheck,
+  },
   agents: {
     href: "/console/agents",
     label: "Agents",
@@ -66,7 +74,7 @@ const PAGES: Record<Section, { href: string; label: string; title: string; subti
     href: "/console/connectors",
     label: "Connectors",
     title: "Connectors",
-    subtitle: "Let OpenMeet look things up in your apps and on the web",
+    subtitle: "Let OpenMeet look things up and get work done in your apps",
     icon: Plug,
   },
   settings: {
@@ -80,10 +88,11 @@ const PAGES: Record<Section, { href: string; label: string; title: string; subti
 
 /** The sidebar and header around every console page. */
 export function ConsoleShell({ children }: { children: ReactNode }) {
-  const { section, settings, needsSetup, sessions, indexing, live, busy, error, logout } = useConsole();
+  const { section, settings, needsSetup, sessions, actions, indexing, live, busy, error, logout } = useConsole();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const closeNav = () => setMobileNavOpen(false);
   const page = PAGES[section];
+  const waiting = actions.filter((action) => action.status === "awaiting_approval").length;
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between gap-6">
@@ -192,6 +201,14 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
                     {sessions.length}
                   </span>
                 )}
+                {item === "approvals" && waiting > 0 && (
+                  <span
+                    aria-label={`${waiting} waiting`}
+                    className="relative z-10 rounded-full bg-warning/15 px-2 py-0.5 font-mono text-[10px] tabular-nums text-warning-ink"
+                  >
+                    {waiting}
+                  </span>
+                )}
                 {item === "knowledge" && indexing && (
                   <span className="relative z-10 size-2 rounded-full bg-signal-cyan" aria-label="Indexing" />
                 )}
@@ -238,7 +255,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
         >
           <SheetHeader className="sr-only">
             <SheetTitle>Console navigation</SheetTitle>
-            <SheetDescription>Switch between meetings, agents, knowledge vaults, and settings.</SheetDescription>
+            <SheetDescription>Switch between meetings, approvals, agents, knowledge vaults, and settings.</SheetDescription>
           </SheetHeader>
           {sidebarContent}
         </SheetContent>

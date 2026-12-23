@@ -87,8 +87,7 @@ export function SignInPanel({
               </AlertTitle>
               <AlertDescription className="mt-1.5 flex flex-col gap-3 text-xs leading-relaxed text-warning-ink/90">
                 <p>
-                  Start the backend service before signing in. The console proxy expects FastAPI on
-                  its configured backend URL.
+                  Start OpenMeet on the server, then retry.
                 </p>
                 <div className="flex items-center gap-2">
                   <code className="flex-1 rounded-lg border border-warning/25 bg-surface-deep/80 px-3 py-1.5 font-mono text-[11px] text-warning-ink-soft">
@@ -134,7 +133,8 @@ export function SignInPanel({
               </h1>
               <p className="text-sm leading-relaxed text-ink-3">
                 Authenticate with your server&apos;s <span className="font-mono text-xs text-ink-1">OPENMEET_ADMIN_TOKEN</span>{" "}
-                to manage live calls, knowledge vaults, and encrypted provider keys.
+                to manage live calls, knowledge vaults, and encrypted provider keys. It is in <span className="font-mono text-xs text-ink-1">.env</span>{" "}
+                on the server.
               </p>
             </div>
 

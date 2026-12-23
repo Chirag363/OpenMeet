@@ -1,0 +1,229 @@
+"use client";
+
+import { Loader2 } from "lucide-react";
+import { useRouter, useSelectedLayoutSegments } from "next/navigation";
+import {
+  createContext,
+  type Dispatch,
+  type FormEvent,
+  type ReactNode,
+  type SetStateAction,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
+import { toast } from "sonner";
+import { BrandLogo } from "@/components/BrandLogo";
+import { SignInPanel } from "@/features/auth/SignInPanel";
+import { terminal } from "@/features/meetings/types";
+import { meetingPage } from "@/features/meetings/useSelectedMeeting";
+import { api, ApiError, type KnowledgeBase, type SessionItem, type Settings } from "@/lib/api";
+import { type Feed, useFeed } from "./useFeed";
+import { usePoll } from "./usePoll";
+
+export type Section = "setup" | "meetings" | "agents" | "knowledge" | "connectors" | "settings";
+
+type Console = {
+  section: Section;
+  settings: Settings;
+  /** The bot cannot join and speak yet. */
+  needsSetup: boolean;
+  setSettings: (settings: Settings) => void;
+  bases: KnowledgeBase[];
+  reloadBases: () => Promise<void>;
+  indexing: boolean;
+  sessions: SessionItem[];
+  setSessions: Dispatch<SetStateAction<SessionItem[]>>;
+  /** The meeting the bot is in now, if any. */
+  live: SessionItem | null;
+  feed: Feed;
+  /** The action in progress, or an empty string. */
+  busy: string;
+  perform: (action: string, operation: () => Promise<void>) => Promise<void>;
+  error: string;
+  /** Shows a failed request, or signs out if the session expired. Null clears it. */
+  report: (failure: unknown) => void;
+  logout: () => void;
+};
+
+const ConsoleContext = createContext<Console | null>(null);
+
+export function useConsole(): Console {
+  const value = useContext(ConsoleContext);
+  if (!value) throw new Error("useConsole needs a ConsoleProvider");
+  return value;
+}
+
+const setupNeeded = (settings: Settings) => !settings.recall_configured || !settings.speech_configured;
+
+/** Such as "Chrome on macOS", to tell sign-ins apart. */
+function deviceName() {
+  const agent = navigator.userAgent;
+  const find = (names: [string, string][]) => names.find(([mark]) => agent.includes(mark))?.[1];
+  const browser = find([["Edg/", "Edge"], ["OPR/", "Opera"], ["Firefox/", "Firefox"], ["Chrome/", "Chrome"], ["Safari/", "Safari"]]);
+  const system = find([["iPhone", "iPhone"], ["iPad", "iPad"], ["Android", "Android"], ["Mac OS", "macOS"], ["Windows", "Windows"], ["Linux", "Linux"]]);
+  return `${browser ?? "Browser"} on ${system ?? "an unknown system"}`;
+}
+
+/** What every console page shares. Shows the sign-in screen, at any address, until there is a session. */
+export function ConsoleProvider({ children }: { children: ReactNode }) {
+  const router = useRouter();
+  const segment = useSelectedLayoutSegments().find((item) => !item.startsWith("("));
+  const section: Section =
+    segment === "setup" || segment === "agents" || segment === "knowledge" || segment === "connectors" || segment === "settings" ? segment : "meetings";
+
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [bases, setBases] = useState<KnowledgeBase[]>([]);
+  const [sessions, setSessions] = useState<SessionItem[]>([]);
+  const [booting, setBooting] = useState(true);
+  const [backendOffline, setBackendOffline] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+
+  const signedIn = settings !== null;
+  const indexing = bases.some((base) => base.pending_count > 0);
+  const live = sessions.find((item) => !terminal(item.status)) ?? null;
+
+  const clearAuth = useCallback(() => {
+    setSettings(null);
+    setSessions([]);
+    setBases([]);
+  }, []);
+
+  const report = useCallback(
+    (failure: unknown) => {
+      if (failure instanceof ApiError && failure.status === 401) clearAuth();
+      setError(failure === null ? "" : failure instanceof Error ? failure.message : "The request failed.");
+    },
+    [clearAuth],
+  );
+
+  const boot = useCallback(async () => {
+    setBooting(true);
+    setBackendOffline(false);
+    setError("");
+    try {
+      setSettings(await api<Settings>("settings"));
+    } catch (failure) {
+      if (!(failure instanceof ApiError && failure.status === 401)) {
+        setBackendOffline(!(failure instanceof ApiError) || failure.status >= 500);
+        setError(failure instanceof Error ? failure.message : "Could not reach OpenMeet.");
+      }
+    } finally {
+      setBooting(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void boot();
+  }, [boot]);
+
+  // An error belongs to the page it happened on.
+  useEffect(() => setError(""), [section]);
+
+  const reloadBases = useCallback(async () => {
+    setBases(await api<KnowledgeBase[]>("knowledge"));
+  }, []);
+
+  const feed = useFeed(signedIn, (event) => {
+    const page = meetingPage(event.meeting_id ?? "");
+    if (event.type === "turn.updated" && event.status === "awaiting_approval" && !location.href.endsWith(page)) {
+      toast("Something is waiting for your approval", {
+        id: "approval",
+        action: { label: "Review", onClick: () => router.push(page) },
+      });
+    }
+  });
+
+  usePoll<KnowledgeBase[]>({
+    path: settings?.knowledge_available && section !== "settings" ? "knowledge" : null,
+    restart: `${section} ${indexing}`,
+    onData: (data) => {
+      setBases(data);
+      return data.some((base) => base.pending_count > 0) ? 5000 : null;
+    },
+    onError: report,
+  });
+
+  usePoll<SessionItem[]>({
+    path: signedIn ? "sessions" : null,
+    restart: String(feed.version),
+    onData: (data) => {
+      setSessions(data);
+      return feed.connected ? 30_000 : 5000;
+    },
+    onError: report,
+  });
+
+  async function perform(action: string, operation: () => Promise<void>) {
+    setBusy(action);
+    setError("");
+    try {
+      await operation();
+    } catch (failure) {
+      report(failure);
+      toast.error(failure instanceof Error ? failure.message : "The request failed.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  function login(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const token = new FormData(form).get("token");
+    void perform("login", async () => {
+      const entered = await api<Settings>("login", "POST", { token, device: deviceName() });
+      setSettings(entered);
+      if (setupNeeded(entered)) router.push("/console/setup");
+      setBackendOffline(false);
+      form.reset();
+      toast.success("Signed in to OpenMeet Console");
+    });
+  }
+
+  function logout() {
+    void perform("logout", async () => {
+      await api("logout", "POST");
+      clearAuth();
+      router.push("/console");
+      toast.success("Signed out");
+    });
+  }
+
+  if (booting) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-background">
+        <BrandLogo size="lg" />
+        <div className="flex items-center gap-2 font-mono text-xs text-ink-3" role="status">
+          <Loader2 className="size-3.5 animate-spin text-primary" aria-hidden="true" />
+          Connecting to OpenMeet…
+        </div>
+      </div>
+    );
+  }
+
+  if (!settings) {
+    return (
+      <SignInPanel
+        busy={busy}
+        error={error}
+        backendOffline={backendOffline}
+        onLogin={login}
+        onRetry={() => void boot()}
+      />
+    );
+  }
+
+  return (
+    <ConsoleContext
+      value={{
+        section, settings, needsSetup: setupNeeded(settings), setSettings, bases, reloadBases, indexing, sessions, setSessions, live, feed, busy, perform,
+        error, report, logout,
+      }}
+    >
+      {children}
+    </ConsoleContext>
+  );
+}

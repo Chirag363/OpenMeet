@@ -6,12 +6,36 @@ export type Settings = {
   database_configured: boolean;
   knowledge_available: boolean;
 };
+
+export type ConnectionCheckResult = {
+  recall: boolean;
+  text_model: boolean;
+  speech_model: boolean;
+  embedding_model?: boolean;
+};
+
 export type KnowledgeBase = {
-  id: string; name: string; document_count: number; ready_count: number; pending_count: number;
+  id: string;
+  name: string;
+  document_count: number;
+  ready_count: number;
+  pending_count: number;
   allow_spoken_answers: boolean;
 };
-export type Document = { id: string; filename: string; status: string; error: string | null };
-export type Source = { id: string; filename: string; page: number | null };
+
+export type Document = {
+  id: string;
+  filename: string;
+  status: string;
+  error: string | null;
+};
+
+export type Source = {
+  id: string;
+  filename: string;
+  page: number | null;
+};
+
 export type Summary = {
   overview: string;
   decisions: string[];
@@ -19,7 +43,10 @@ export type Summary = {
 };
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number) {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
     super(message);
   }
 }
@@ -35,9 +62,24 @@ export async function api<T>(path: string, method = "GET", data?: unknown): Prom
     body = JSON.stringify(data);
   }
   const result = await fetch(`/api/workspace/${path}`, { method, headers, body });
-  const payload = await result.json();
-  if (!result.ok) {
-    throw new ApiError(typeof payload.detail === "string" ? payload.detail : "Check the input and try again.", result.status);
+  const raw = await result.text();
+  let payload: unknown = null;
+  if (raw) {
+    try {
+      payload = JSON.parse(raw);
+    } catch {
+      payload = null;
+    }
   }
-  return payload as T;
+  if (!result.ok) {
+    const detail =
+      payload &&
+      typeof payload === "object" &&
+      "detail" in payload &&
+      typeof (payload as { detail: unknown }).detail === "string"
+        ? (payload as { detail: string }).detail
+        : raw.trim().slice(0, 200) || `Request failed (HTTP ${result.status}).`;
+    throw new ApiError(detail, result.status);
+  }
+  return (payload ?? {}) as T;
 }

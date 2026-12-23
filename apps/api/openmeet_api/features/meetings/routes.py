@@ -1,4 +1,5 @@
 import asyncio
+import html
 import json
 import secrets
 from dataclasses import asdict
@@ -26,7 +27,9 @@ from openmeet_api.transports.recall.events import parse_event, verify_delivery
 router = APIRouter(prefix="/transport")
 bearer = HTTPBearer(auto_error=False)
 security = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
-script_path = Path(__file__).resolve().parents[2] / "static" / "meeting-agent.js"
+static_dir = Path(__file__).resolve().parents[2] / "static"
+script_path = static_dir / "meeting-agent.js"
+style_path = static_dir / "meeting-agent.css"
 
 
 class StartMeeting(BaseModel):
@@ -384,17 +387,62 @@ async def agent_script() -> FileResponse:
     return FileResponse(script_path, media_type="text/javascript", headers=security)
 
 
+@router.get("/agent.css", include_in_schema=False)
+async def agent_style() -> FileResponse:
+    return FileResponse(style_path, media_type="text/css", headers=security)
+
+
 @router.get("/agent/{session_id}", include_in_schema=False)
 async def agent_page(session_id: UUID, request: Request) -> HTMLResponse:
     _, probe = configured(request)
-    await get_session(probe, session_id)
+    session = await get_session(probe, session_id)
+    title = html.escape(session.name)
+    bars = "".join('<span class="bar"></span>' for _ in range(18))
     return HTMLResponse(
-        """<!doctype html><html lang="en"><meta charset="utf-8"><title>OpenMeet</title>
-<body><h1>OpenMeet</h1><p>AI meeting assistant · synthesized voice</p><audio></audio>
-<script src="/transport/agent.js" defer></script></body></html>""",
+        f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title} · OpenMeet</title>
+<link rel="stylesheet" href="/transport/agent.css">
+</head>
+<body data-state="listening">
+<div class="backdrop" aria-hidden="true"></div>
+<div class="grid-overlay" aria-hidden="true"></div>
+<main class="stage">
+<div class="mark" aria-hidden="true">
+<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="om-ag" x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+<stop stop-color="#13EF95"/>
+<stop offset="1" stop-color="#149AFB"/>
+</linearGradient>
+</defs>
+<rect x="4" y="13" width="3" height="6" rx="1.5" fill="url(#om-ag)"/>
+<rect x="9.25" y="9" width="3" height="14" rx="1.5" fill="url(#om-ag)"/>
+<rect x="14.5" y="5" width="3" height="22" rx="1.5" fill="url(#om-ag)"/>
+<rect x="19.75" y="10" width="3" height="12" rx="1.5" fill="url(#om-ag)"/>
+<rect x="25" y="13.5" width="3" height="5" rx="1.5" fill="url(#om-ag)"/>
+</svg>
+</div>
+<div class="identity">
+<h1>{title}</h1>
+<p class="subtitle">AI meeting assistant · synthesized voice</p>
+</div>
+<div class="status-pill" role="status" aria-live="polite">
+<span class="dot" aria-hidden="true"></span>
+<span id="agent-status-text">Listening</span>
+</div>
+<div class="waveform" aria-hidden="true">{bars}</div>
+<audio></audio>
+</main>
+<script src="/transport/agent.js" defer></script>
+</body>
+</html>""",
         headers={
             **security,
-            "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'; media-src blob:; frame-ancestors 'none'; base-uri 'none'",
+            "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; media-src blob:; frame-ancestors 'none'; base-uri 'none'",
         },
     )
 

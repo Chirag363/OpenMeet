@@ -134,7 +134,11 @@ def test_meeting_flow_from_admission_to_playback_and_leave():
         token = provider.joins[0].agent_url.split("#")[1]
         agent_headers = {"Authorization": f"Bearer {token}"}
         agent_path = f"/transport/agent/{session_id}"
-        assert client.get(agent_path).status_code == 200
+        agent_response = client.get(agent_path)
+        assert agent_response.status_code == 200
+        assert "/transport/agent.css" in agent_response.text
+        assert "style-src 'self'" in agent_response.headers["Content-Security-Policy"]
+        assert client.get("/transport/agent.css").status_code == 200
         assert client.get("/transport/agent.js").status_code == 200
         assert client.get(f"{agent_path}/audio", headers=OPERATOR).status_code == 401
         assert client.get(f"{agent_path}/audio", headers=agent_headers).status_code == 204

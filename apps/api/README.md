@@ -65,18 +65,20 @@ flowchart TB
 | `openmeet_api/transports/` | Provider-agnostic `MeetingTransport` contracts + Recall.ai adapter & signature verification |
 | `openmeet_api/features/meetings/` | Operator routes, playback agent routes, session lifecycle, wake-word detection, the floor (when an agent speaks), summaries |
 | `openmeet_api/features/knowledge/` | Knowledge base routes, upload validation, isolated PDF subprocess extractor, embeddings, pgvector search |
+| `openmeet_api/features/connectors/` | Lookups through Composio and Treg, allowed changes, and the operator's MCP servers |
+| `openmeet_api/features/actions/` | Drafted changes, approvals, and the team list |
 | `openmeet_api/features/auth/` | Revocable sign-ins for browsers and apps |
 | `openmeet_api/features/agent/` | The built-in assistant, grounded answer generation, and voice synthesis |
 | `openmeet_api/gateway/` | Outside agents: tokens, policy, the shared bot, the MCP server, and live events |
 | `openmeet_api/static/` | Browser playback script served to Recall's `output_media` page |
-| `migrations/` | Ordered SQL schema migrations (`001`–`007`) |
+| `migrations/` | Ordered SQL schema migrations (`001`–`008`) |
 | `tests/` | Unit tests (including `test_replay.py`, which replays a recorded call) and Postgres integration test (`test_postgres.py`) |
 
 ## Trust Boundaries & Routes
 
 | Surface | Auth | Routes |
 | --- | --- | --- |
-| **Private Operator API** | `Authorization: Bearer` with `$OPENMEET_ADMIN_TOKEN` or a sign-in token | `/transport/settings*`, `/transport/sessions*`, `/transport/knowledge*`, `/transport/connectors*`, `/transport/agents*`, `GET /transport/events`, `/transport/signins*`, `/docs` |
+| **Private Operator API** | `Authorization: Bearer` with `$OPENMEET_ADMIN_TOKEN` or a sign-in token | `/transport/settings*`, `/transport/sessions*`, `/transport/knowledge*`, `/transport/connectors*`, `/transport/actions*`, `/transport/people*`, `/transport/tool-servers*`, `/transport/agents*`, `GET /transport/events`, `/transport/signins*`, `/docs` |
 | **Sign in** | Operator token in the body | `POST /transport/login`, `POST /api/workspace/login` |
 | **Agent gateway** | Each agent's own `oma_` token | `/mcp`, `GET /gateway/events` ([guide](../../integrations/README.md)) |
 | **Public Recall Callbacks** | `webhook-*` / `svix-*` HMAC signature | `POST /transport/recall/lifecycle`, `POST /transport/recall/transcript` |

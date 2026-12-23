@@ -58,6 +58,7 @@ Leave the meeting when it ends.
 | --- | --- | --- | --- |
 | Read captions, wait for questions | Yes | Yes | Yes |
 | Ask to speak | No | Yes, you approve each time | Yes, goes straight to the queue |
+| Draft an issue or Slack message | No | Yes, you approve each one | Yes, you approve each one |
 | Send the bot into a call, share the screen | No | No | Yes |
 
 Set **Who may see what it says** to **Only me, here** and its words stay in the console. It can then no longer speak, share the screen, or send the bot in.
@@ -68,6 +69,8 @@ An agent that cannot send the bot can still join a call the bot is already in.
 
 - One bot serves everyone in the call. If an agent sent it, it leaves with the last agent. If you sent it, it stays until you end the meeting.
 - Say an agent's name to ask it something. The bot's own name reaches the agent that sent it, or OpenMeet's assistant if you did.
+- Work people ask OpenMeet for, such as "file a ticket", goes to an agent that is in the call and waiting for questions. It arrives through `wait_for_question` like any other question. Turn off **Give it work** on the **Agents** page to have OpenMeet draft it instead.
+- `create_issue` and `send_message` use the apps you set up under **Connectors**. They only make drafts, and `get_meeting_context` shows what became of them.
 - Questions wait 40 seconds for an answer. Requests to speak expire after a minute, or five minutes when they need approval.
 - Pass your own `request_id` when a call might be retried, so nothing is said twice.
 - `GET /gateway/events` streams meeting events with the same token (server-sent events). Send `Last-Event-ID` to get what you missed. After `stream.reset`, read the meeting again.

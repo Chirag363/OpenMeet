@@ -54,10 +54,10 @@ export function AgentsView() {
     });
   }
 
-  const change = (agent: Agent, values: Partial<Pick<Agent, "risk" | "visibility">>) =>
+  const change = (agent: Agent, values: Partial<Pick<Agent, "risk" | "visibility" | "takes_tasks">>) =>
     void perform("change", async () => {
-      const { name, owner, risk, visibility } = { ...agent, ...values };
-      await api(`agents/${agent.id}`, "PUT", { name, owner, risk, visibility });
+      const { name, owner, risk, visibility, takes_tasks } = { ...agent, ...values };
+      await api(`agents/${agent.id}`, "PUT", { name, owner, risk, visibility, takes_tasks });
       await load();
       toast.success(`Updated ${name}`);
     });
@@ -146,6 +146,19 @@ export function AgentsView() {
                     <Choice label="What may it do?" options={RISKS} value={agent.risk} disabled={!!busy} onChange={(risk) => change(agent, { risk })} />
                     <Choice label="Who may see what it says?" options={VISIBILITIES} value={agent.visibility} disabled={!!busy} onChange={(visibility) => change(agent, { visibility })} />
                   </div>
+                  {agent.risk !== "read_only" && (
+                    <label className="flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-ink-3">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 size-3.5 accent-primary"
+                        checked={agent.takes_tasks}
+                        disabled={!!busy}
+                        onChange={(event) => change(agent, { takes_tasks: event.target.checked })}
+                      />
+                      Give it work people ask OpenMeet for, such as “file a ticket”. It uses its own tools for that, so
+                      its own approval rules apply. When off, OpenMeet drafts the work for you to approve.
+                    </label>
+                  )}
                 </li>
               ))}
             </ul>

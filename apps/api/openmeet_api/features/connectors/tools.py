@@ -1,10 +1,11 @@
 """Outside tools the assistant can look things up with: Composio for connected apps, Treg for web search.
 
-Everything here is read-only. Actions that change something need an approval step that does not exist yet, so
-Composio sessions are created with only read-only tools, and Composio enforces that on its side.
+Looking things up uses a Composio session with only read-only tools, and Composio enforces that on its side. Anything
+that changes something is only drafted here. See `features/actions`.
 """
 
 import json
+from collections.abc import Awaitable, Callable
 
 import httpx
 
@@ -22,18 +23,18 @@ APPS = {
 }
 
 
-def _function(name: str, description: str, properties: dict) -> dict:
+def function(name: str, description: str, properties: dict) -> dict:
     return {"type": "function", "function": {"name": name, "description": description, "parameters": {
         "type": "object", "properties": properties, "required": list(properties),
     }}}
 
 
-WEB_SEARCH = _function(
+WEB_SEARCH = function(
     "web_search", "Search the live web for current facts or news.", {"query": {"type": "string"}})
-FIND_APP_TOOLS = _function(
+FIND_APP_TOOLS = function(
     "find_app_tools", "Find a read-only tool in the connected apps for one task. Call this before use_app_tool.",
     {"task": {"type": "string", "description": "For example: find today's emails about the launch"}})
-USE_APP_TOOL = _function(
+USE_APP_TOOL = function(
     "use_app_tool", "Run a tool returned by find_app_tools.",
     {"name": {"type": "string"},
      "arguments_json": {"type": "string", "description": "A JSON object matching the tool's input schema"}})
@@ -43,7 +44,7 @@ class Connectors:
     def __init__(self, client: httpx.AsyncClient, keys: CredentialStore):
         self.client = client
         self.keys = keys
-        self._session: tuple[tuple, str] | None = None
+        self._sessions: dict[tuple, str] = {}
 
     @property
     def apps(self) -> list[str]:
@@ -56,28 +57,50 @@ class Connectors:
             "composio": bool(saved.composio_key and self.apps) and (saved.composio_in_meetings or not in_meeting),
         }
 
+    @property
+    def places(self) -> dict[str, str]:
+        """Where new work goes, for each app the operator set up for it."""
+        saved = self.keys.saved
+        places = {"linear": saved.linear_team, "jira": saved.jira_project, "github": saved.github_repo,
+                  "slack": saved.slack_channel}
+        return {app: place for app, place in places.items() if place and saved.composio_key and app in self.apps}
+
     async def _composio(self, method: str, path: str, **options) -> dict:
         response = await self.client.request(
             method, f"{COMPOSIO}{path}", headers={"x-api-key": self.keys.saved.composio_key}, timeout=20, **options)
+        if response.status_code == 404:
+            self._sessions.clear()  # It may have expired, so the next request starts another.
         response.raise_for_status()
         return response.json()
 
-    async def session(self) -> str:
-        key = (self.keys.saved.composio_key, *self.apps)
-        if self._session is None or self._session[0] != key:
+    async def _open(self, limits: dict) -> str:
+        key = (self.keys.saved.composio_key, json.dumps(limits))
+        if key not in self._sessions:
             created = await self._composio("POST", "/tool_router/session", json={
-                "user_id": COMPOSIO_USER,
-                "toolkits": {"enable": self.apps},
-                "tags": {"enable": ["readOnlyHint"], "disable": ["createHint", "updateHint", "destructiveHint"]},
+                "user_id": COMPOSIO_USER, **limits,
                 "manage_connections": {"enable": False},
                 "workbench": {"enable": False},
                 "proxy_execute": {"enable": False},
-                # An email or document may try to give the assistant orders. Composio screens each result for that.
-                "hooks": [{"type": "after_execute", "id": "injection", "applies_to": "all",
-                           "handler": {"type": "prompt_injection_check", "action": "block"}}],
             })
-            self._session = (key, created["session_id"])
-        return self._session[1]
+            self._sessions[key] = created["session_id"]
+        return self._sessions[key]
+
+    async def session(self) -> str:
+        return await self._open({
+            "toolkits": {"enable": self.apps},
+            "tags": {"enable": ["readOnlyHint"], "disable": ["createHint", "updateHint", "destructiveHint"]},
+            # An email or document may try to give the assistant orders. Composio screens each result for that.
+            "hooks": [{"type": "after_execute", "id": "injection", "applies_to": "all",
+                       "handler": {"type": "prompt_injection_check", "action": "block"}}],
+        })
+
+    async def write_session(self, app: str, tools: list[str]) -> str:
+        """Can run only these tools, whatever it is asked to do."""
+        return await self._open({"toolkits": {"enable": [app]}, "tools": {app: {"enable": tools}}})
+
+    async def execute(self, session: str, tool: str, arguments: dict) -> dict:
+        return await self._composio(
+            "POST", f"/tool_router/session/{session}/execute", json={"tool_slug": tool, "arguments": arguments})
 
     async def connected(self) -> dict[str, bool]:
         """Which of the chosen apps have an account linked."""
@@ -116,38 +139,61 @@ class Connectors:
         return (await self._composio("GET", f"/tools/{slug}")).get("input_parameters", {})
 
 
+class HandOver(Exception):
+    """An outside agent in the call should do this instead."""
+
+    def __init__(self, agent_id: str):
+        self.agent_id = agent_id
+
+
 class Toolbox:
     """The tools for one answer. It only runs app tools that it has itself looked up."""
 
     def __init__(self, connectors: Connectors, *, in_meeting: bool):
         self.connectors = connectors
         self.in_meeting = in_meeting
-        self.private = False  # The answer drew on accounts that only their owner may see.
+        self.private = False  # The answer drew on something only its owner may see.
+        self.drafts = False  # It can prepare changes for the operator to approve.
+        self.hands_over = False
+        self.definitions: list[dict] = []
+        self._handlers: dict[str, Callable[..., Awaitable]] = {}
         available = connectors.available(in_meeting=in_meeting)
-        self.definitions = [WEB_SEARCH] * available["treg"] + [FIND_APP_TOOLS, USE_APP_TOOL] * available["composio"]
+        if available["treg"]:
+            self.add(WEB_SEARCH, self._web_search)
+        if available["composio"]:
+            self.add(FIND_APP_TOOLS, self._find_app_tools)
+            self.add(USE_APP_TOOL, self._use_app_tool)
         self.found: dict[str, str] = {}
         self.used: list[str] = []  # Shown to people as the source of the answer.
 
+    def add(self, definition: dict, handler: Callable[..., Awaitable]) -> None:
+        self.definitions.append(definition)
+        self._handlers[definition["function"]["name"]] = handler
+
+    def has(self, name: str) -> bool:
+        return name in self._handlers
+
     async def run(self, name: str, arguments: str) -> str:
-        allowed = {item["function"]["name"] for item in self.definitions}
         try:
             values = json.loads(arguments or "{}")
-            if name not in allowed or not isinstance(values, dict):
+            if name not in self._handlers or not isinstance(values, dict):
                 raise ValueError("That tool is not available")
-            result = await getattr(self, f"_{name}")(**values)
+            result = await self._handlers[name](**values)
+        except HandOver:
+            raise
         except TypeError:
             result = {"error": "Wrong arguments for this tool"}
         except Exception as error:  # The model reads the reason and can recover or say so.
             result = {"error": explain(error)}
         return json.dumps(result, ensure_ascii=False, default=str)[:MAX_RESULT]
 
-    def _use(self, label: str) -> None:
+    def use(self, label: str) -> None:
         if label not in self.used:
             self.used.append(label)
 
     async def _web_search(self, query: str) -> list:
         results = await self.connectors._search(query, self.connectors.keys.saved.treg_key)
-        self._use("Web search")
+        self.use("Web search")
         return results
 
     async def _find_app_tools(self, task: str) -> list | dict:
@@ -176,10 +222,8 @@ class Toolbox:
         arguments = json.loads(arguments_json or "{}")
         # Set before the call, because even an empty or failed result says something about the account.
         self.private = self.in_meeting and not self.connectors.keys.saved.composio_everyone
-        session = await self.connectors.session()
-        result = await self.connectors._composio(
-            "POST", f"/tool_router/session/{session}/execute", json={"tool_slug": name, "arguments": arguments})
+        result = await self.connectors.execute(await self.connectors.session(), name, arguments)
         if result.get("result_type") != "completed":
             return {"error": result.get("error") or result.get("message") or "The app did not complete the request"}
-        self._use(APPS[self.found[name]])
+        self.use(APPS[self.found[name]])
         return result["data"]

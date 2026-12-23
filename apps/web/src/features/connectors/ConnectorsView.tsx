@@ -1,6 +1,6 @@
 "use client";
 
-import { Globe, Loader2, Plug, RefreshCw } from "lucide-react";
+import { Globe, Loader2, Plug, RefreshCw, Users, Wrench } from "lucide-react";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { SecretField } from "@/components/SecretField";
@@ -9,10 +9,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, type Connectors, type PrivateAnswer } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { Places } from "./Places";
+import { TeamList } from "./TeamList";
+import { ToolServers } from "./ToolServers";
 
 const message = (failure: unknown) => (failure instanceof Error ? failure.message : "The request did not finish.");
 
-export function ConnectorsView({ aiConfigured }: { aiConfigured: boolean }) {
+export function ConnectorsView({ aiConfigured, hasDatabase }: { aiConfigured: boolean; hasDatabase: boolean }) {
   const [data, setData] = useState<Connectors | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -82,7 +85,8 @@ export function ConnectorsView({ aiConfigured }: { aiConfigured: boolean }) {
       <div className="flex flex-col gap-6">
         <Card icon={<Plug className="size-4" />} title="Your apps" by="Composio" ok={composio.configured}>
           <p className="text-sm leading-relaxed text-ink-3">
-            Let OpenMeet look things up in your email, calendar, and work tools. It can only read. Get a key from{" "}
+            Let OpenMeet look things up in your email, calendar, and work tools. It changes nothing without your approval.
+            Get a key from{" "}
             <ExternalLink href="https://dashboard.composio.dev">dashboard.composio.dev</ExternalLink>.
           </p>
           {keyForm("composio_key", "composio", "Composio API key", composio.configured)}
@@ -145,6 +149,14 @@ export function ConnectorsView({ aiConfigured }: { aiConfigured: boolean }) {
                   </li>
                 ))}
               </ul>
+              {hasDatabase && (
+                <Places
+                  key={JSON.stringify([composio.places, enabled])}
+                  composio={composio}
+                  busy={busy}
+                  onSave={(values) => void save("places", values)}
+                />
+              )}
               <MeetingToggle
                 checked={composio.in_meetings}
                 disabled={!!busy}
@@ -181,9 +193,10 @@ export function ConnectorsView({ aiConfigured }: { aiConfigured: boolean }) {
         </Card>
       </div>
 
+      <div className="flex flex-col gap-6">
       <Card title="Try it here first" ok={ready}>
         <p className="text-sm leading-relaxed text-ink-3">
-          Ask something your connectors can answer. This is private and does not need a meeting.
+          Ask a question, or ask for a ticket. This is private and does not need a meeting. Drafts appear in Approvals.
         </p>
         <form
           className="flex gap-2"
@@ -202,13 +215,13 @@ export function ConnectorsView({ aiConfigured }: { aiConfigured: boolean }) {
             maxLength={500}
             className="h-10 flex-1 border-line-strong bg-surface-sunken"
           />
-          <Button type="submit" disabled={!!busy || !ready || !aiConfigured} className="h-10 w-20">
+          <Button type="submit" disabled={!!busy || !aiConfigured} className="h-10 w-20">
             {busy === "ask" ? <Loader2 className="animate-spin" /> : "Ask"}
           </Button>
         </form>
         {(!ready || !aiConfigured) && (
           <p className="text-xs text-ink-4">
-            {aiConfigured ? "Add a Treg token or connect an app to try this." : "Add an AI provider key in Settings first."}
+            {aiConfigured ? "Nothing is connected yet, so it can only answer from what it already knows." : "Add an AI provider key in Settings first."}
           </p>
         )}
         <div aria-live="polite">
@@ -226,6 +239,17 @@ export function ConnectorsView({ aiConfigured }: { aiConfigured: boolean }) {
         </Button>
         {error && <p className="text-xs text-danger-ink">{error}</p>}
       </Card>
+      {hasDatabase && (
+        <>
+          <Card icon={<Users className="size-4" />} title="Your team" ok>
+            <TeamList />
+          </Card>
+          <Card icon={<Wrench className="size-4" />} title="Your own tools" by="MCP" ok>
+            <ToolServers />
+          </Card>
+        </>
+      )}
+      </div>
     </div>
   );
 

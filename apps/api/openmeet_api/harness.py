@@ -10,7 +10,7 @@ import logging
 import re
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Literal, Protocol
@@ -33,17 +33,18 @@ EventType = Literal[
     "speech.cancelled",      # question_id, reason
     "speech.failed",         # question_id
     "turn.updated",          # turn_id, agent, status. Never the text, which may be private
+    "action.updated",        # action_id, agent, status. The same applies
     "agent.attached",        # agent
     "agent.detached",        # agent
     "stage.updated",         # sharing
 ]
-LOGGED = {"turn_id", "status", "reason", "agent", "question_id", "answer_ms", "voice_ms", "total_ms", "played", "sharing"}
+LOGGED = {"turn_id", "action_id", "status", "reason", "agent", "question_id", "answer_ms", "voice_ms", "total_ms", "played", "sharing"}
 
 
 @dataclass(frozen=True)
 class Event:
     type: EventType
-    meeting_id: UUID
+    meeting_id: UUID | None  # None for an action drafted outside a meeting.
     data: dict
     id: int  # Always increases, also across restarts.
     at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
@@ -66,7 +67,7 @@ class EventBus:
         self._subscribers.append(receive)
         return lambda: self._subscribers.remove(receive)
 
-    def publish(self, type: EventType, meeting_id: UUID, **data) -> None:
+    def publish(self, type: EventType, meeting_id: UUID | None, **data) -> None:
         event = Event(type, meeting_id, data, next(self._ids))
         self._history.append(event)
         if len(self._history) > HISTORY:
@@ -92,6 +93,8 @@ class Question:
     transcript: tuple[Utterance, ...] = ()
     previous_answer: str | None = None
     knowledge_id: UUID | None = None
+    meeting_id: UUID | None = None
+    helpers: Mapping[str, str] = field(default_factory=dict)  # Agents that take on work: their ID and name.
 
 
 @dataclass(frozen=True)
@@ -136,6 +139,7 @@ class Reply:
     sources: tuple[Source, ...] = ()
     private: bool = False  # Drawn from something only the owner may see, so they must release it first.
     turn: Turn | None = None  # Set for outside agents, whose words are recorded and may need approval.
+    pass_to: str | None = None  # Let this helper answer instead.
 
 
 class AgentFailure(Exception):

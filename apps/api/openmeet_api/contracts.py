@@ -6,7 +6,7 @@ After changing one, run `uv run python -m openmeet_api.contracts` here and `npm 
 import json
 from datetime import datetime
 from pathlib import Path
-from typing import NotRequired, TypedDict
+from typing import Literal, NotRequired, TypedDict
 from uuid import UUID
 
 from openmeet_api.features.meetings.summary import MeetingSummary
@@ -131,12 +131,54 @@ class AgentTurn(TypedDict):
     expires_at: datetime
 
 
+class Action(TypedDict):
+    """Something that changes another app. `fields` is exactly what is sent once it is approved."""
+
+    id: UUID
+    meeting_id: UUID | None
+    agent: str
+    kind: Literal["issue", "message", "tool"]
+    app: str
+    fields: dict[str, str]
+    note: str
+    question: str | None
+    status: Literal["awaiting_approval", "running", "done", "failed", "unconfirmed", "rejected"]
+    result: str
+    link: str
+    created_at: datetime
+
+
+class Person(TypedDict):
+    id: UUID
+    name: str
+    aliases: str
+    email: str
+    github: str
+    slack: str
+
+
+class ServerTool(TypedDict):
+    name: str
+    description: str
+    effect: Literal["off", "read_only", "sensitive_write"]
+    visibility: Visibility
+    says_read_only: bool
+
+
+class ToolServer(TypedDict):
+    id: UUID
+    name: str
+    address: str
+    tools: list[ServerTool]
+
+
 class Agent(TypedDict):
     id: UUID
     name: str
     owner: str
     risk: Risk
     visibility: Visibility
+    takes_tasks: bool
     created_at: datetime
     last_used_at: datetime | None
 
@@ -233,6 +275,8 @@ class ComposioStatus(TregStatus):
     everyone: bool
     error: str | None
     apps: list[ConnectedApp]
+    places: dict[str, str]
+    jira_issue_type: str
 
 
 class ConnectorStatus(TypedDict):

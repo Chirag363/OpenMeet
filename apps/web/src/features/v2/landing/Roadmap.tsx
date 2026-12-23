@@ -51,8 +51,8 @@ const PHASES: { phase: string; title: string; body: string; status: Status }[] =
   {
     phase: "Phase 5",
     title: "Actions from the meeting",
-    body: "Tickets, issues, and to-dos created mid-call, routed to the right agent or tool, with approvals for anything sensitive.",
-    status: "Planned",
+    body: "Tickets, issues, and to-dos created mid-call, routed to the right agent or tool, with your approval for every change.",
+    status: "In progress",
   },
   {
     phase: "Phase 6",

@@ -18,11 +18,11 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { SignInPanel } from "@/features/auth/SignInPanel";
 import { terminal } from "@/features/meetings/types";
 import { meetingPage } from "@/features/meetings/useSelectedMeeting";
-import { api, ApiError, type KnowledgeBase, type SessionItem, type Settings } from "@/lib/api";
+import { type Action, api, ApiError, type KnowledgeBase, type SessionItem, type Settings } from "@/lib/api";
 import { type Feed, useFeed } from "./useFeed";
 import { usePoll } from "./usePoll";
 
-export type Section = "setup" | "meetings" | "agents" | "knowledge" | "connectors" | "settings";
+export type Section = "setup" | "meetings" | "approvals" | "agents" | "knowledge" | "connectors" | "settings";
 
 type Console = {
   section: Section;
@@ -35,6 +35,9 @@ type Console = {
   indexing: boolean;
   sessions: SessionItem[];
   setSessions: Dispatch<SetStateAction<SessionItem[]>>;
+  /** Work drafted for other apps, with what is waiting first. */
+  actions: Action[];
+  reloadActions: () => void;
   /** The meeting the bot is in now, if any. */
   live: SessionItem | null;
   feed: Feed;
@@ -71,11 +74,13 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const segment = useSelectedLayoutSegments().find((item) => !item.startsWith("("));
   const section: Section =
-    segment === "setup" || segment === "agents" || segment === "knowledge" || segment === "connectors" || segment === "settings" ? segment : "meetings";
+    segment === "setup" || segment === "approvals" || segment === "agents" || segment === "knowledge" || segment === "connectors" || segment === "settings" ? segment : "meetings";
 
   const [settings, setSettings] = useState<Settings | null>(null);
   const [bases, setBases] = useState<KnowledgeBase[]>([]);
   const [sessions, setSessions] = useState<SessionItem[]>([]);
+  const [actions, setActions] = useState<Action[]>([]);
+  const [actionsChanged, setActionsChanged] = useState(0);
   const [booting, setBooting] = useState(true);
   const [backendOffline, setBackendOffline] = useState(false);
   const [busy, setBusy] = useState("");
@@ -89,6 +94,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     setSettings(null);
     setSessions([]);
     setBases([]);
+    setActions([]);
   }, []);
 
   const report = useCallback(
@@ -127,11 +133,18 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const feed = useFeed(signedIn, (event) => {
-    const page = meetingPage(event.meeting_id ?? "");
+    const page = event.meeting_id ? meetingPage(event.meeting_id) : "no meeting";
     if (event.type === "turn.updated" && event.status === "awaiting_approval" && !location.href.endsWith(page)) {
       toast("Something is waiting for your approval", {
         id: "approval",
         action: { label: "Review", onClick: () => router.push(page) },
+      });
+    }
+    // The meeting's own page and the approvals page already show it.
+    if (event.type === "action.updated" && event.status === "awaiting_approval" && !location.href.endsWith(page) && section !== "approvals") {
+      toast("Some work is waiting for your approval", {
+        id: "action",
+        action: { label: "Review", onClick: () => router.push("/console/approvals") },
       });
     }
   });
@@ -151,6 +164,16 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     restart: String(feed.version),
     onData: (data) => {
       setSessions(data);
+      return feed.connected ? 30_000 : 5000;
+    },
+    onError: report,
+  });
+
+  usePoll<Action[]>({
+    path: settings?.database_configured ? "actions" : null,
+    restart: `${feed.version} ${actionsChanged}`,
+    onData: (data) => {
+      setActions(data);
       return feed.connected ? 30_000 : 5000;
     },
     onError: report,
@@ -219,7 +242,8 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   return (
     <ConsoleContext
       value={{
-        section, settings, needsSetup: setupNeeded(settings), setSettings, bases, reloadBases, indexing, sessions, setSessions, live, feed, busy, perform,
+        section, settings, needsSetup: setupNeeded(settings), setSettings, bases, reloadBases, indexing, sessions, setSessions, actions,
+        reloadActions: () => setActionsChanged((count) => count + 1), live, feed, busy, perform,
         error, report, logout,
       }}
     >

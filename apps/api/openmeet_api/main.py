@@ -14,11 +14,15 @@ from openmeet_api import console, worker
 from openmeet_api.core.config import TransportSettings
 from openmeet_api.core.credentials import CredentialStore
 from openmeet_api.core.db import Postgres
+from openmeet_api.features.actions.actions import Actions
+from openmeet_api.features.actions.routes import router as actions_router
+from openmeet_api.features.actions.store import ActionStore, PeopleStore
 from openmeet_api.features.agent.assistant import Assistant
 from openmeet_api.features.agent.speech import synthesize
 from openmeet_api.features.auth.routes import router as auth_router
 from openmeet_api.features.auth.signins import SignIns
 from openmeet_api.features.connectors.routes import router as connectors_router
+from openmeet_api.features.connectors.servers import ToolServers
 from openmeet_api.features.connectors.tools import Connectors
 from openmeet_api.features.knowledge.routes import router as knowledge_router
 from openmeet_api.features.knowledge.store import KnowledgeStore
@@ -109,13 +113,23 @@ def create_app(
                 await app.state.probe.restore()
             app.state.transport_override = transport
 
+            async def tell(meeting_id, text: str) -> None:
+                if (session := app.state.probe.sessions.get(meeting_id)) and session.status == Status.LISTENING:
+                    await app.state.floor.say(session, text)
+
+            app.state.actions = None
+            if db and connectors:
+                app.state.actions = Actions(
+                    ActionStore(db), PeopleStore(db), ToolServers(db, keys), connectors, bus, tell)
+                await app.state.actions.store.recover()
+
             async def speak_aloud(text: str) -> bytes:
                 if keys.speech is None:
                     raise ValueError("No voice provider is configured")
                 return await synthesize(client, keys.speech, text)
 
             app.state.floor = Floor(
-                agent or Assistant(client, keys, connectors, knowledge), speak or speak_aloud, bus,
+                agent or Assistant(client, keys, connectors, knowledge, app.state.actions), speak or speak_aloud, bus,
                 save_answer=meeting_store.save_answer if meeting_store else None,
                 finish_question=meeting_store.finish_question if meeting_store else None,
                 add_turn=meeting_store.add_turn if meeting_store else None,
@@ -145,6 +159,7 @@ def create_app(
     app.include_router(auth_router)
     app.include_router(knowledge_router)
     app.include_router(connectors_router)
+    app.include_router(actions_router)
     app.include_router(gateway_router)
     app.router.routes.append(mcp_route)
     app.include_router(screens_router)  # Last: its asset route matches any single name.

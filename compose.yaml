@@ -24,6 +24,7 @@ services:
       OPENMEET_ENCRYPTION_KEY: ${OPENMEET_ENCRYPTION_KEY:?Run ./bin/openmeet setup first}
       OPENMEET_PUBLIC_URL: ${OPENMEET_PUBLIC_URL:?Run ./bin/openmeet setup first}
       OPENMEET_CONSOLE_HOSTS: ${OPENMEET_CONSOLE_HOSTS:-}
+      OPENMEET_TOOL_HOSTS: ${OPENMEET_TOOL_HOSTS:-}
       OPENMEET_DATABASE_URL: host=db dbname=openmeet user=openmeet
       OPENMEET_CREDENTIALS_FILE: /var/lib/openmeet/provider-keys.bin
       OPENMEET_ENABLE_KNOWLEDGE: ${OPENMEET_ENABLE_KNOWLEDGE:-1}

@@ -67,7 +67,12 @@ def build(gateway: Gateway) -> MCPServer:
         except (Refused, HTTPException) as error:
             raise ToolError(refusal(error)) from None
 
-    def context_of(agent: Profile, session: Session) -> dict[str, Any]:
+    def _drafted(action: dict) -> dict[str, Any]:
+        return {"action_id": str(action["id"]), "status": action["status"], "app": action["app"],
+                "title": action["fields"].get("title") or action["fields"].get("text", "")[:100],
+                "note": action["note"], "result": action["result"], "link": action["link"]}
+
+    async def context_of(agent: Profile, session: Session) -> dict[str, Any]:
         turns = sorted(session.utterances, key=lambda item: item.start_seconds)
         return {
             "meeting_id": str(session.id), "platform": session.platform, "status": session.status,
@@ -77,6 +82,8 @@ def build(gateway: Gateway) -> MCPServer:
             "people_heard": sorted({item.speaker or "Participant" for item in turns}),
             "recent_captions": _lines(turns[-10:]),
             "your_requests": [_turn(item) for item in session.turns if item.agent_id == agent.id][-10:],
+            "your_drafts": [_drafted(item) for item in await gateway.state.actions.store.all(session.id)
+                            if item["agent_id"] == agent.id][:10],
         }
 
     @tool(destructive_hint=False, idempotent_hint=True)
@@ -85,7 +92,7 @@ def build(gateway: Gateway) -> MCPServer:
     ) -> dict[str, Any]:
         """Join a call by its Google Meet or Zoom link. If OpenMeet's bot is already there, you share it."""
         async with calling(ctx) as agent:
-            return context_of(agent, await gateway.join(agent, meeting_url, bot_name))
+            return await context_of(agent, await gateway.join(agent, meeting_url, bot_name))
 
     @tool(destructive_hint=False, idempotent_hint=True)
     async def leave_meeting(ctx: Context) -> dict[str, Any]:
@@ -97,7 +104,7 @@ def build(gateway: Gateway) -> MCPServer:
     async def get_meeting_context(ctx: Context, meeting_id: MeetingId = None) -> dict[str, Any]:
         """Where things stand: the call's status, who has spoken, the latest captions, and your own requests."""
         async with calling(ctx) as agent:
-            return context_of(agent, await gateway.meeting(agent, meeting_id))
+            return await context_of(agent, await gateway.meeting(agent, meeting_id))
 
     @tool(read_only_hint=True)
     async def get_transcript(
@@ -171,6 +178,28 @@ def build(gateway: Gateway) -> MCPServer:
             await gateway.share(agent, on)
             return {"sharing_screen": on}
 
+    @tool(destructive_hint=False)
+    async def create_issue(
+        title: str, ctx: Context, description: str = "",
+        assignee: Annotated[str, Field(description="A name from the operator's team list")] = "",
+        app: Annotated[str, Field(description="linear, jira, or github. Leave out for the usual one")] = "",
+    ) -> dict[str, Any]:
+        """Draft an issue through the operator's connected apps, if you have no better way of your own. Nothing is
+        created until the operator approves it. get_meeting_context shows what became of it."""
+        async with calling(ctx) as agent:
+            return _drafted(await gateway.draft(
+                agent, "issue", title=title, description=description, assignee=assignee, app=app))
+
+    @tool(destructive_hint=False)
+    async def send_message(
+        text: str, ctx: Context,
+        to: Annotated[str, Field(description="A name from the team list, or a #channel. "
+                                             "Leave out for the usual channel")] = "",
+    ) -> dict[str, Any]:
+        """Draft a Slack message. Nothing is sent until the operator approves it."""
+        async with calling(ctx) as agent:
+            return _drafted(await gateway.draft(agent, "message", text=text, to=to))
+
     return server
 
 
@@ -198,6 +227,7 @@ class Endpoint:
             response = JSONResponse({"detail": "Invalid agent token"}, 401, {"WWW-Authenticate": "Bearer"})
             await response(scope, receive, send)
             return
+        state.gateway.touch(agent)
         await state.mcp({**scope, "openmeet.agent": agent}, receive, send)
 
 

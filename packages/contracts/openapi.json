@@ -1320,6 +1320,542 @@
         ]
       }
     },
+    "/transport/actions": {
+      "get": {
+        "summary": "List Actions",
+        "operationId": "list_actions_transport_actions_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Meeting Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Action"
+                  },
+                  "title": "Response List Actions Transport Actions Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transport/actions/{action_id}/approve": {
+      "post": {
+        "summary": "Approve",
+        "description": "Run it with these fields. The reply says how it ended, so this can take a while.",
+        "operationId": "approve_transport_actions__action_id__approve_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "action_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Action Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Approval"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Action"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transport/actions/{action_id}/reject": {
+      "post": {
+        "summary": "Reject",
+        "operationId": "reject_transport_actions__action_id__reject_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "action_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Action Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Action"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transport/people": {
+      "get": {
+        "summary": "List People",
+        "operationId": "list_people_transport_people_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Person"
+                  },
+                  "type": "array",
+                  "title": "Response List People Transport People Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Add Person",
+        "operationId": "add_person_transport_people_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Person"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/transport/people/{person_id}": {
+      "put": {
+        "summary": "Change Person",
+        "operationId": "change_person_transport_people__person_id__put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Person Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Person"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove Person",
+        "operationId": "remove_person_transport_people__person_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Person Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deleted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transport/tool-servers": {
+      "get": {
+        "summary": "List Servers",
+        "operationId": "list_servers_transport_tool_servers_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ToolServer"
+                  },
+                  "type": "array",
+                  "title": "Response List Servers Transport Tool Servers Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Add Server",
+        "operationId": "add_server_transport_tool_servers_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServerInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolServer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/transport/tool-servers/{server_id}/refresh": {
+      "post": {
+        "summary": "Refresh Server",
+        "operationId": "refresh_server_transport_tool_servers__server_id__refresh_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "server_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Server Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolServer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transport/tool-servers/{server_id}/tools": {
+      "put": {
+        "summary": "Rate Tool",
+        "operationId": "rate_tool_transport_tool_servers__server_id__tools_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "server_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Server Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rating"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolServer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transport/tool-servers/{server_id}": {
+      "delete": {
+        "summary": "Remove Server",
+        "operationId": "remove_server_transport_tool_servers__server_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "server_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Server Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deleted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/transport/agents": {
       "get": {
         "summary": "List Agents",
@@ -1808,6 +2344,108 @@
   },
   "components": {
     "schemas": {
+      "Action": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "meeting_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meeting Id"
+          },
+          "agent": {
+            "type": "string",
+            "title": "Agent"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "issue",
+              "message",
+              "tool"
+            ],
+            "title": "Kind"
+          },
+          "app": {
+            "type": "string",
+            "title": "App"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Fields"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "awaiting_approval",
+              "running",
+              "done",
+              "failed",
+              "unconfirmed",
+              "rejected"
+            ],
+            "title": "Status"
+          },
+          "result": {
+            "type": "string",
+            "title": "Result"
+          },
+          "link": {
+            "type": "string",
+            "title": "Link"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "meeting_id",
+          "agent",
+          "kind",
+          "app",
+          "fields",
+          "note",
+          "question",
+          "status",
+          "result",
+          "link",
+          "created_at"
+        ],
+        "title": "Action",
+        "description": "Something that changes another app. `fields` is exactly what is sent once it is approved."
+      },
       "ActionItem": {
         "properties": {
           "task": {
@@ -1878,6 +2516,10 @@
             ],
             "title": "Visibility"
           },
+          "takes_tasks": {
+            "type": "boolean",
+            "title": "Takes Tasks"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -1903,6 +2545,7 @@
           "owner",
           "risk",
           "visibility",
+          "takes_tasks",
           "created_at",
           "last_used_at"
         ],
@@ -1941,6 +2584,11 @@
             ],
             "title": "Visibility",
             "default": "call_shareable"
+          },
+          "takes_tasks": {
+            "type": "boolean",
+            "title": "Takes Tasks",
+            "default": true
           }
         },
         "additionalProperties": false,
@@ -2212,6 +2860,28 @@
         ],
         "title": "AnswerSource"
       },
+      "Approval": {
+        "properties": {
+          "fields": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 10000
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Approval"
+      },
       "Ask": {
         "properties": {
           "question": {
@@ -2301,6 +2971,17 @@
             },
             "type": "array",
             "title": "Apps"
+          },
+          "places": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Places"
+          },
+          "jira_issue_type": {
+            "type": "string",
+            "title": "Jira Issue Type"
           }
         },
         "type": "object",
@@ -2309,7 +2990,9 @@
           "in_meetings",
           "everyone",
           "error",
-          "apps"
+          "apps",
+          "places",
+          "jira_issue_type"
         ],
         "title": "ComposioStatus"
       },
@@ -2609,6 +3292,88 @@
         ],
         "title": "NewKnowledgeBase"
       },
+      "Person": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "aliases": {
+            "type": "string",
+            "title": "Aliases"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "github": {
+            "type": "string",
+            "title": "Github"
+          },
+          "slack": {
+            "type": "string",
+            "title": "Slack"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "aliases",
+          "email",
+          "github",
+          "slack"
+        ],
+        "title": "Person"
+      },
+      "PersonInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "aliases": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Aliases",
+            "default": ""
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^([^\\s@]+@[^\\s@]+)?$",
+            "title": "Email",
+            "default": ""
+          },
+          "github": {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "^[\\w-]*$",
+            "title": "Github",
+            "default": ""
+          },
+          "slack": {
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^([UW][A-Z0-9]{6,})?$",
+            "title": "Slack",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "PersonInput"
+      },
       "Platform": {
         "type": "string",
         "enum": [
@@ -2669,6 +3434,111 @@
           "status"
         ],
         "title": "QueuedClip"
+      },
+      "Rating": {
+        "properties": {
+          "tool": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Tool"
+          },
+          "effect": {
+            "type": "string",
+            "enum": [
+              "off",
+              "read_only",
+              "sensitive_write"
+            ],
+            "title": "Effect"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "private_only",
+              "call_shareable"
+            ],
+            "title": "Visibility",
+            "default": "private_only"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tool",
+          "effect"
+        ],
+        "title": "Rating"
+      },
+      "ServerInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "^\\w[\\w -]*$",
+            "title": "Name"
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Url"
+          },
+          "token": {
+            "type": "string",
+            "maxLength": 2000,
+            "pattern": "^[!-~]*$",
+            "title": "Token",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "url"
+        ],
+        "title": "ServerInput"
+      },
+      "ServerTool": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "effect": {
+            "type": "string",
+            "enum": [
+              "off",
+              "read_only",
+              "sensitive_write"
+            ],
+            "title": "Effect"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "private_only",
+              "call_shareable"
+            ],
+            "title": "Visibility"
+          },
+          "says_read_only": {
+            "type": "boolean",
+            "title": "Says Read Only"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "effect",
+          "visibility",
+          "says_read_only"
+        ],
+        "title": "ServerTool"
       },
       "Session": {
         "properties": {
@@ -3144,6 +4014,38 @@
           "failed"
         ],
         "title": "Status"
+      },
+      "ToolServer": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "address": {
+            "type": "string",
+            "title": "Address"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/ServerTool"
+            },
+            "type": "array",
+            "title": "Tools"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "address",
+          "tools"
+        ],
+        "title": "ToolServer"
       },
       "TranscriptDownload": {
         "properties": {

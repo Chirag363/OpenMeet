@@ -3,7 +3,7 @@ import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -38,7 +38,7 @@ def log_event(event: Event) -> None:
     """One JSON line per step, linked by question ID. Never what was said."""
     if event.type != "transcript.utterance":
         fields = {key: value for key, value in event.data.items() if key in LOGGED}
-        logger.info(json.dumps({"event": event.type, "meeting": str(event.meeting_id), **fields}))
+        logger.info(json.dumps({"event": event.type, "meeting": event.meeting_id and str(event.meeting_id), **fields}))
 
 
 class Floor:
@@ -98,7 +98,8 @@ class Floor:
         question = Question(
             question_id, session.latest_question,
             transcript=tuple(sorted(session.utterances, key=lambda item: item.start_seconds)),
-            previous_answer=session.answer, knowledge_id=session.knowledge_id,
+            previous_answer=session.answer, knowledge_id=session.knowledge_id, meeting_id=session.id,
+            helpers={item.id: item.name for item in session.agents.values() if item is not agent and item.takes_tasks},
         )
         session.answer_question = session.latest_question
         session.answer = None
@@ -126,6 +127,12 @@ class Floor:
         session.turns.append(turn)
         self._announce(session, turn)
         return turn
+
+    async def say(self, session: Session, text: str) -> None:
+        """OpenMeet's own news, at the next pause."""
+        await self.request(session, Turn(
+            "openmeet", "OpenMeet", "", text, "queued", datetime.now(timezone.utc) + QUEUE_LIFETIME))
+        self.update(session)
 
     def release(self, session: Session, turn: Turn) -> None:
         """The operator approved it."""
@@ -248,6 +255,14 @@ class Floor:
         try:
             async with asyncio.timeout(ANSWER_SECONDS):
                 reply = await agent.answer(question)
+            if reply.pass_to:
+                if (helper := session.agents.get(reply.pass_to)) is None:
+                    raise AgentFailure("agent_left")
+                agent = helper
+                self.bus.publish(
+                    "agent.addressed", session.id, question_id=question.id, agent=agent.id, text=question.text)
+                async with asyncio.timeout(ANSWER_SECONDS):
+                    reply = await agent.answer(replace(question, helpers={}))
             turn = reply.turn
             if not without_citations(reply.text):
                 raise AgentFailure

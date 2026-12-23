@@ -76,6 +76,7 @@ Run only PostgreSQL + `pgvector` in Docker via [`infra/compose.dev.yaml`](infra/
 | Interface | What you can do |
 | --- | --- |
 | **Meetings** | Join or leave, monitor bot state, recover uncertain joins, read recent transcript and cited answers, download the full transcript, and review or delete archived summaries. |
+| **Actions** | Say "OpenMeet, file a ticket for that" and approve the draft. Works with Linear, Jira, GitHub, Slack, and your own MCP tools. Set it up under **Connectors**. |
 | **Agents** | Let OpenDual, Claude Code, or any MCP client join the call through the same bot. Each has its own token and limits, and you approve what it says if you want to. [Guide](integrations/README.md) |
 | **Knowledge bases** | Upload PDF, Markdown, or UTF-8 text (up to 5 MB) and watch indexing. Bases remain private for meetings until you select **Allow spoken answers**. |
 | **Settings** | Store encrypted Recall and AI provider keys on the server and verify provider and model availability. |

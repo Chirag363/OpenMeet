@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import secrets
+import time
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -9,6 +10,9 @@ from psycopg.errors import UniqueViolation
 from openmeet_api.gateway import policy
 from openmeet_api.gateway.policy import Refused, Risk, Visibility
 from openmeet_api.harness import AgentFailure, Question, Reply
+
+
+PRESENT_SECONDS = 75  # An agent waiting for questions calls again at least every 50 seconds.
 
 
 @dataclass(frozen=True)
@@ -20,10 +24,11 @@ class Profile:
     owner: str
     risk: Risk
     visibility: Visibility
+    takes_tasks: bool = True
 
     @classmethod
     def of(cls, row: dict) -> "Profile":
-        return cls(str(row["id"]), row["name"], row["owner"], row["risk"], row["visibility"])
+        return cls(str(row["id"]), row["name"], row["owner"], row["risk"], row["visibility"], row["takes_tasks"])
 
     def allows(self, action: str) -> bool:
         return policy.allows(self.risk, self.visibility, action)
@@ -35,6 +40,7 @@ class RemoteAgent:
     def __init__(self, profile: Profile):
         self.profile = profile
         self.waiting: dict[str, tuple[Question, asyncio.Future[Reply]]] = {}
+        self.seen_at: float | None = None  # When it last called in.
 
     @property
     def id(self) -> str:
@@ -50,6 +56,12 @@ class RemoteAgent:
 
     def available(self) -> bool:
         return self.profile.allows("request_to_speak")
+
+    @property
+    def takes_tasks(self) -> bool:
+        """Work goes to it only while it is there to hear about it."""
+        return (self.available() and self.profile.takes_tasks
+                and self.seen_at is not None and time.monotonic() - self.seen_at < PRESENT_SECONDS)
 
     async def answer(self, question: Question) -> Reply:
         future = asyncio.get_running_loop().create_future()
@@ -73,7 +85,7 @@ def new_token() -> str:
     return f"oma_{secrets.token_urlsafe(32)}"
 
 
-FIELDS = "id, name, owner, risk, visibility, created_at, last_used_at"
+FIELDS = "id, name, owner, risk, visibility, takes_tasks, created_at, last_used_at"
 
 
 class AgentStore:
@@ -92,16 +104,19 @@ class AgentStore:
         async with self.db.transaction() as conn:
             return await (await conn.execute(f"SELECT {FIELDS} FROM agents ORDER BY created_at")).fetchall()
 
-    async def create(self, name: str, owner: str, risk: Risk, visibility: Visibility) -> tuple[dict, str]:
+    async def create(self, name: str, owner: str, risk: Risk, visibility: Visibility, takes_tasks: bool) -> tuple[dict, str]:
         token = new_token()
         return await self._one(
-            f"INSERT INTO agents (name, owner, risk, visibility, token_digest) VALUES (%s, %s, %s, %s, %s) RETURNING {FIELDS}",
-            (name, owner, risk, visibility, digest(token))), token
+            f"""INSERT INTO agents (name, owner, risk, visibility, takes_tasks, token_digest)
+                VALUES (%s, %s, %s, %s, %s, %s) RETURNING {FIELDS}""",
+            (name, owner, risk, visibility, takes_tasks, digest(token))), token
 
-    async def update(self, agent_id: UUID, name: str, owner: str, risk: Risk, visibility: Visibility) -> dict | None:
+    async def update(
+        self, agent_id: UUID, name: str, owner: str, risk: Risk, visibility: Visibility, takes_tasks: bool,
+    ) -> dict | None:
         return await self._one(
-            f"UPDATE agents SET name = %s, owner = %s, risk = %s, visibility = %s WHERE id = %s RETURNING {FIELDS}",
-            (name, owner, risk, visibility, agent_id))
+            f"""UPDATE agents SET name = %s, owner = %s, risk = %s, visibility = %s, takes_tasks = %s WHERE id = %s
+                RETURNING {FIELDS}""", (name, owner, risk, visibility, takes_tasks, agent_id))
 
     async def replace_token(self, agent_id: UUID) -> tuple[dict | None, str]:
         token = new_token()

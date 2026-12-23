@@ -35,6 +35,12 @@ class ProviderKeys(BaseModel):
     # Otherwise the operator releases each answer first. A name in the call is not proof of who is asking.
     composio_everyone: bool = False
     treg_in_meetings: bool = False
+    # Where approved work goes. Blank means OpenMeet does not offer to do it there.
+    linear_team: str = Field(default="", max_length=100)
+    jira_project: str = Field(default="", max_length=40, pattern=r"^\w*$")
+    jira_issue_type: str = Field(default="", max_length=60)
+    github_repo: str = Field(default="", max_length=200, pattern=r"^([\w.-]+/[\w.-]+)?$")
+    slack_channel: str = Field(default="", max_length=81, pattern=r"^(#?[\w-]+)?$")
     recall_region: str = ""
     custom_base_url: str = Field(default="", max_length=300)
     # A blank provider means automatic, and a blank model means that provider's default.

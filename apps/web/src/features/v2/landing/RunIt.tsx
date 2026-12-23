@@ -11,11 +11,11 @@ const TABS = [
   {
     id: "start",
     label: "Start it",
-    note: "Needs Docker. Fill in the generated secrets in .env first; the quick start lists them.",
+    note: "Needs Docker and Python 3. It creates the secrets, starts everything, and tells you where to sign in.",
     lines: [
       "git clone https://github.com/Chirag363/OpenMeet.git",
-      "cd OpenMeet && cp .env.example .env",
-      "docker compose up -d --build",
+      "cd OpenMeet",
+      "./bin/openmeet setup",
     ],
     copy: true,
   },
@@ -40,14 +40,14 @@ const TABS = [
   {
     id: "agent",
     label: "Connect an agent",
-    note: "Planned with the agent gateway: any MCP client gets these tools with a scoped, revocable token.",
+    note: "Add an agent in the console and connect any MCP client. It gets these tools with its own revocable token.",
     lines: [
       "openmeet.join_meeting",
+      "openmeet.wait_for_question",
       "openmeet.get_transcript",
       "openmeet.request_to_speak",
       "openmeet.speak",
       "openmeet.share_screen",
-      "openmeet.get_decisions",
     ],
     copy: false,
   },
@@ -58,7 +58,7 @@ const HEADER: Record<(typeof TABS)[number]["id"], string> = {
   start: "Terminal",
   join: "Terminal",
   ask: "In the call",
-  agent: "MCP tools · planned",
+  agent: "MCP tools",
 };
 
 export function RunIt() {

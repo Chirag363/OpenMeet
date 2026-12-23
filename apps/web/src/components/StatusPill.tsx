@@ -32,6 +32,7 @@ const TONE_MAP: Record<string, StatusTone> = {
   pending: "warning",
   expired: "warning",
   awaiting_approval: "warning",
+  on_screen: "live",
   unconfirmed: "warning",
   speaking: "working",
   agent_left: "danger",

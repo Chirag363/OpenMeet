@@ -14,7 +14,7 @@ from openmeet_api.features.agent.speech import to_wav
 from openmeet_api.features.meetings import floor
 from openmeet_api.gateway import events
 from openmeet_api.gateway.policy import allows, first_status
-from openmeet_api.harness import EventBus, Reply
+from openmeet_api.harness import EventBus, Reply, plain
 from openmeet_api.main import create_app
 from test_transport import OPERATOR, SETTINGS, FakeTransport, lifecycle, send_event, transcript
 
@@ -130,6 +130,12 @@ def test_only_a_trusted_shareable_agent_skips_approval():
         "private", "awaiting_approval", "private", "queued"]
 
 
+def test_markdown_is_not_read_out():
+    assert plain("## Status\n- **Ready** to `ship`, see [the board](https://x.test/1) [S1]\n* _Friday_ at 5") == (
+        "Status\nReady to ship, see the board [S1]\nFriday at 5")
+    assert plain("2 * 3 * 4 is a snake_case_name, not -5") == "2 * 3 * 4 is a snake_case_name, not -5"
+
+
 def test_two_agents_share_one_bot_and_take_turns(call):
     _, dual = call.add("OpenDual", "sensitive_write", owner="Chirag")
     _, claude = call.add("Claude Code", "draft_write")
@@ -148,6 +154,7 @@ def test_two_agents_share_one_bot_and_take_turns(call):
     call.say("Open dual, how is the release going?")
     asked = call.tool(dual, "wait_for_question", seconds=2)
     assert asked["question"] == "how is the release going?"
+    assert (asked["in_meeting"], asked["meeting_id"]) == (True, str(call.session_id))
     assert call.tool(claude, "wait_for_question", seconds=0)["question"] is None
     assert "Nobody is waiting" in call.tool(claude, "request_to_speak", text="Mine!", question_id=asked["question_id"])
     call.tool(dual, "request_to_speak", text="On track. [S1] [S7]", sources=["Release board"],
@@ -157,6 +164,13 @@ def test_two_agents_share_one_bot_and_take_turns(call):
     assert (state["answer"], state["answer_by"]) == ("On track. [S1]", "OpenDual, for Chirag")
     assert state["turns"][-1]["status"] == "spoken"
 
+    # What it says is private goes to the operator first, although it may speak on its own.
+    assert call.tool(dual, "request_to_speak", text="From her mail.", private=True)["status"] == "awaiting_approval"
+    assert call.decide("reject", call.turn()).status_code == 200
+    began = time.monotonic()
+    assert "between 1 and" in call.tool(dual, "request_to_speak", text="*a " * 30_000)
+    assert time.monotonic() - began < 2
+
     # The other one needs approval, and a retry does not ask twice.
     held = call.tool(claude, "request_to_speak", text="Tests pass.", request_id="r1")
     assert held["status"] == "awaiting_approval"
@@ -164,7 +178,7 @@ def test_two_agents_share_one_bot_and_take_turns(call):
     assert "already used" in call.tool(claude, "request_to_speak", text="Something else", request_id="r1")
     assert "need approval" in call.tool(claude, "speak", text="Now!")
     assert "may listen" in call.tool(reader, "request_to_speak", text="Hello")
-    assert len(call.state()["turns"]) == 2 and len(call.spoken) == 1
+    assert len(call.state()["turns"]) == 3 and len(call.spoken) == 1
     assert call.tool(dual, "get_meeting_context")["your_requests"][-1]["text"] != "Tests pass."
     assert call.decide("approve", call.turn()).json()["turns"][-1]["status"] in ("queued", "speaking")
     assert call.play(1) == "Claude Code. Tests pass."
@@ -177,6 +191,7 @@ def test_two_agents_share_one_bot_and_take_turns(call):
     assert call.provider.leaves == []
     assert call.tool(claude, "leave_meeting") == {"left": True, "bot_left": True}
     assert call.provider.leaves == [call.provider.id]
+    assert "just leaving" in call.tool(claude, "join_meeting", meeting_url=LINK)
 
 
 def test_speak_waits_until_it_was_heard(call):
@@ -211,7 +226,7 @@ def test_waiting_for_a_question_ends_with_the_call(call):
     time.sleep(0.5)
     send_event(call.client, "lifecycle", "end", lifecycle("call_ended", call.session_id, call.provider.id, 2))
     waiting.join(25)
-    assert waited["in_meeting"] is False and waited["took"] < 5
+    assert waited == {"question": None, "in_meeting": False, "took": waited["took"]} and waited["took"] < 5
 
 
 def test_private_agents_and_revoked_tokens(call):

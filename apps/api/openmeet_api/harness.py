@@ -187,3 +187,17 @@ citation = re.compile(r"\[(S[1-9][0-9]*)\]")
 
 def without_citations(text: str) -> str:
     return citation.sub("", text).strip()
+
+
+markdown = [
+    (re.compile(r"!?\[([^\]]+)\]\([^()\s]+\)"), r"\1"),  # Links and images
+    (re.compile(r"^[ \t]*(?:#{1,6}|[-*+>])[ \t]+", re.MULTILINE), ""),  # Headings, bullets, and quotes
+    (re.compile(r"(?<!\w)(\*{1,3}|_{1,3}|`{1,3})(?=\S)(.+?)(?<=\S)\1(?!\w)", re.DOTALL), r"\2"),  # Emphasis and code
+]
+
+
+def plain(text: str) -> str:
+    """Agents write Markdown out of habit, and people in the call would hear and see its symbols."""
+    for pattern, kept in markdown:
+        text = pattern.sub(kept, text)
+    return text.strip()

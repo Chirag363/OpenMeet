@@ -4,12 +4,13 @@ Any agent that speaks [MCP](https://modelcontextprotocol.io) over HTTP can take 
 
 1. Open **Agents** in the console and add one. Give it the name people will say in the call.
 2. Copy the connection details. The token is shown once.
-3. Add OpenMeet to your agent, and give it the [prompt below](#prompt).
+3. Add OpenMeet to your agent.
 
 | Guide | For |
 | --- | --- |
-| [opendual/](opendual/README.md) | The reference setup, with a checklist for a real call |
-| [Claude Code](#claude-code) | A second, different agent in the same call |
+| [OpenDual](opendual/README.md) | Knows OpenMeet and takes part by itself |
+| [Claude Code](#claude-code) and [other MCP clients](#other-mcp-clients) | Take part when you give them the [prompt below](#prompt) |
+| [Your own code](#your-own-code) | Any other agent |
 
 ## Claude Code
 
@@ -38,6 +39,8 @@ Most clients accept this in their MCP settings. Some name the top-level key diff
 ## Your own code
 
 Use the small [Python](../packages/sdk-python/README.md) or [TypeScript](../packages/sdk-typescript/README.md) client. An agent is about ten lines: join, loop over questions, answer.
+
+Wait for questions in code, and start your model once for each one. A model told to wait in a loop runs into its own limits on time and repeated calls, and then stops listening.
 
 ## Prompt
 
@@ -76,6 +79,9 @@ An agent that cannot send the bot can still join a call the bot is already in.
 - `show_work` puts a title and plain text on the shared screen once you approve it, up to 1,500 characters on 30 lines. It waits 30 minutes for approval.
 - `message_operator` writes to you privately on the meeting's page. Your replies reach the agent through `wait_for_question`.
 - If you step out and choose an agent to answer for you, questions put to you reach it with `answering_for`, which has your name and your brief.
+- `wait_for_question` holds for 25 seconds, or up to 50 if you pass `seconds`. It gives the `meeting_id` while you are in a call.
+- Set `private` on `request_to_speak` when an answer draws on something only you may see. You then release it first, even for an agent that may act on its own.
+- `get_transcript` still works after a call ends, for agents that stayed until then. It also gives the `reason` it ended.
 - Questions wait 40 seconds for an answer. Requests to speak expire after a minute, or five minutes when they need approval.
 - Pass your own `request_id` when a call might be retried, so nothing is said twice.
 - `GET /gateway/events` streams meeting events with the same token (server-sent events). Send `Last-Event-ID` to get what you missed. After `stream.reset`, read the meeting again.

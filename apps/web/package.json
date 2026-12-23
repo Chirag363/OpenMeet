@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build --webpack",
     "start": "next start",
-    "typecheck": "next typegen && tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit",
+    "types": "openapi-typescript ../../packages/contracts/openapi.json -o src/lib/openapi.ts"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.1",
@@ -43,6 +44,7 @@
     "@types/node": "24.13.3",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "openapi-typescript": "^7.13.0",
     "typescript": "5.9.3"
   }
 }

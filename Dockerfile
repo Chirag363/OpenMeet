@@ -1,5 +1,5 @@
 # The console is built to plain files, so the finished image has no Node.js.
-FROM node:24-bookworm-slim AS web
+FROM node:26-bookworm-slim AS web
 WORKDIR /web
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY apps/web/package.json apps/web/package-lock.json ./

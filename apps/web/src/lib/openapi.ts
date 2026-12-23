@@ -752,6 +752,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/transport/sessions/{session_id}/work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Take Down Work
+         * @description Clear finished work from the shared screen. The screen itself stays shared.
+         */
+        delete: operations["take_down_work_transport_sessions__session_id__work_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transport/sessions/{session_id}/handover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Hand Over
+         * @description Step out, and let an agent answer questions put to you.
+         */
+        put: operations["hand_over_transport_sessions__session_id__handover_put"];
+        post?: never;
+        /** Take Back */
+        delete: operations["take_back_transport_sessions__session_id__handover_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transport/sessions/{session_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Messages */
+        get: operations["read_messages_transport_sessions__session_id__messages_get"];
+        put?: never;
+        /**
+         * Send Message
+         * @description Write to an agent in the meeting privately. OpenMeet itself replies at once, also after the meeting.
+         */
+        post: operations["send_message_transport_sessions__session_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/transport/events": {
         parameters: {
             query?: never;
@@ -783,6 +845,47 @@ export interface paths {
         get: operations["agent_events_gateway_events_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transport/proactive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Proactive */
+        get: operations["proactive_transport_proactive_get"];
+        /**
+         * Set Proactive
+         * @description Unlike the keys, this can change during a meeting.
+         */
+        put: operations["set_proactive_transport_proactive_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transport/sessions/{session_id}/proactive/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replay
+         * @description Try it on a finished meeting. Nothing is saved or said.
+         */
+        post: operations["replay_transport_sessions__session_id__proactive_replay_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -942,7 +1045,14 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "awaiting_approval" | "private" | "queued" | "speaking" | "spoken" | "shown" | "rejected" | "cancelled" | "expired" | "failed";
+            status: "awaiting_approval" | "private" | "noted" | "queued" | "speaking" | "spoken" | "shown" | "on_screen" | "taken_down" | "rejected" | "cancelled" | "expired" | "failed";
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "say" | "note" | "offer" | "work";
+            /** Title */
+            title: string;
             /**
              * Created At
              * Format: date-time
@@ -1130,6 +1240,31 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** Handover */
+        Handover: {
+            /** Agent Id */
+            agent_id: string;
+            /** Person */
+            person: string;
+            /** Brief */
+            brief: string;
+            /** Approve */
+            approve: boolean;
+        };
+        /** HandoverInput */
+        HandoverInput: {
+            /** Agent Id */
+            agent_id: string;
+            /** Person */
+            person: string;
+            /** Brief */
+            brief: string;
+            /**
+             * Approve
+             * @default true
+             */
+            approve: boolean;
+        };
         /** KeyTestResult */
         KeyTestResult: {
             /** Ok */
@@ -1155,6 +1290,14 @@ export interface components {
             /** Pending Count */
             pending_count: number;
         };
+        /** Level */
+        Level: {
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "off" | "private" | "ask";
+        };
         /** Link */
         Link: {
             /** Callback Url */
@@ -1168,6 +1311,37 @@ export interface components {
             decisions: string[];
             /** Action Items */
             action_items: components["schemas"]["ActionItem"][];
+        };
+        /** Message */
+        Message: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Agent Id */
+            agent_id: string;
+            /** Agent */
+            agent: string;
+            /** From Operator */
+            from_operator: boolean;
+            /** Text */
+            text: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** MessageInput */
+        MessageInput: {
+            /**
+             * Agent Id
+             * @default openmeet
+             */
+            agent_id: string;
+            /** Text */
+            text: string;
         };
         /** NewDocument */
         NewDocument: {
@@ -1244,6 +1418,32 @@ export interface components {
             /** Used */
             used: string[];
         };
+        /**
+         * Proactive
+         * @description The setting, and what became of the notes so far.
+         */
+        Proactive: {
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "off" | "private" | "ask";
+            /** Notes */
+            notes: number;
+            /** Shared */
+            shared: number;
+            /** Dismissed */
+            dismissed: number;
+            /** Offers */
+            offers: number;
+        };
+        /** ProactiveReplay */
+        ProactiveReplay: {
+            /** Notes */
+            notes: components["schemas"]["ReplayedNote"][];
+            /** Complete */
+            complete: boolean;
+        };
         /** Queued */
         Queued: {
             /** Queued */
@@ -1274,6 +1474,21 @@ export interface components {
              * @enum {string}
              */
             visibility: "private_only" | "call_shareable";
+        };
+        /** ReplayedNote */
+        ReplayedNote: {
+            /** At */
+            at: number;
+            /** Topic */
+            topic: string;
+            /** Text */
+            text: string;
+            /** Sources */
+            sources: components["schemas"]["AnswerSource"][];
+            /** Said At */
+            said_at: number | null;
+            /** Interrupts */
+            interrupts: boolean;
         };
         /** ServerInput */
         ServerInput: {
@@ -1356,6 +1571,7 @@ export interface components {
             agents: components["schemas"]["AttachedAgent"][];
             /** Turns */
             turns: components["schemas"]["AgentTurn"][];
+            handover: components["schemas"]["Handover"] | null;
             /** Sharing */
             sharing: boolean;
             /** Transcript */
@@ -3124,6 +3340,169 @@ export interface operations {
             };
         };
     };
+    take_down_work_transport_sessions__session_id__work_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hand_over_transport_sessions__session_id__handover_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HandoverInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    take_back_transport_sessions__session_id__handover_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_messages_transport_sessions__session_id__messages_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_message_transport_sessions__session_id__messages_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     operator_events_transport_events_get: {
         parameters: {
             query?: never;
@@ -3157,6 +3536,90 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    proactive_transport_proactive_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Proactive"];
+                };
+            };
+        };
+    };
+    set_proactive_transport_proactive_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Level"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Proactive"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replay_transport_sessions__session_id__proactive_replay_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProactiveReplay"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

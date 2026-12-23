@@ -10,10 +10,12 @@ from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
-from openmeet_api.features.meetings.conversation import addressed_question, asks_to_stop, calls, only_named
+from openmeet_api.features.meetings.conversation import (
+    addressed_question, asks_to_stop, calls, only_named, question_for, reply_to_offer,
+)
 from openmeet_api.features.meetings.links import meeting_key
 from openmeet_api.gateway.agents import RemoteAgent
-from openmeet_api.harness import EventBus, Turn, without_citations
+from openmeet_api.harness import EventBus, Handover, Turn, without_citations
 from openmeet_api.transports.base import BotSpec, MeetingEvent, MeetingTransport, Platform, Status, StatusChange
 from openmeet_api.transports.base import TransportError, Utterance
 
@@ -22,6 +24,7 @@ if TYPE_CHECKING:
 
 
 JOIN_RECOVERY_GRACE = timedelta(minutes=2)
+OFFER_REPLY = timedelta(minutes=2)  # After this, "not now" is about something else.
 
 
 @dataclass
@@ -83,6 +86,8 @@ class Session:
     agents: dict[str, RemoteAgent] = field(default_factory=dict)  # Outside agents sharing this bot.
     started_by: str | None = None  # The agent that sent the bot. The operator, if blank.
     addressee: str | None = None  # The agent whose name was last called. Blank means the bot itself.
+    handover: Handover | None = None
+    standing_in: bool = False  # The pending question was for the person who stepped out.
     turns: list[Turn] = field(default_factory=list)
     heard_at: float | None = None
     announced: Status | None = None  # The last status published to the event bus.
@@ -115,6 +120,18 @@ class Session:
                 return agent.id
         return "" if calls(utterance, (self.name, *self.aliases)) else None
 
+    @property
+    def offer(self) -> Turn | None:
+        """What OpenMeet last offered to share, while someone may still be answering that."""
+        latest = next((turn for turn in reversed(self.turns) if turn.kind == "offer"), None)
+        if latest and latest.status in ("queued", "speaking", "spoken", "shown") and (
+                datetime.now(timezone.utc) - latest.created_at < OFFER_REPLY):
+            return latest
+        return None
+
+    def offer_reply(self, utterance: Utterance) -> bool | None:
+        return reply_to_offer(utterance, self.names) if self.offer else None
+
     def screen(self) -> dict:
         """The public state of the conversation, for the pages people in the call can see."""
         clip = self.clip if self.clip and self.clip.active else None
@@ -128,7 +145,9 @@ class Session:
             state = "listening"
         # Until its own answer exists, a new question must not appear above the previous answer.
         current = self.answer if self.answer_question == self.latest_question else None
+        work = next((turn for turn in self.turns if turn.status == "on_screen"), None)
         return {
+            "work": work and {"title": work.title, "text": work.text, "by": work.agent},
             "state": state,
             "clip": str(clip.id) if clip and clip.status == "delivered" else None,
             "question": self.latest_question,
@@ -169,10 +188,11 @@ class Session:
     def detect_question(self, utterance: Utterance) -> tuple[str, str] | None:
         if self.status.terminal or self.leave_requested or utterance.start_seconds < self.latest_question_start:
             return None
-        if asks_to_stop(utterance, self.names, self.talking_with):
+        if asks_to_stop(utterance, self.names, self.talking_with) or self.offer_reply(utterance) is not None:
             return None
         previous = self.utterances[-1] if self.utterances else None
-        question = addressed_question(utterance, self.names, previous, self.talking_with)
+        question = self._for_absent(utterance) or addressed_question(
+            utterance, self.names, previous, self.talking_with)
         if question is None:
             if not only_named(utterance, self.names) or self.question_delivery_id:
                 return None
@@ -180,6 +200,9 @@ class Session:
         # A question asked while the last answer is still being spoken waits its turn. See Floor.update.
         busy = self.question_delivery_id is not None and self.question_delivery_id != self.greeting_id
         return question, "skipped_busy" if busy else "pending"
+
+    def _for_absent(self, utterance: Utterance) -> str | None:
+        return question_for(utterance, self.handover.person, self.name) if self.handover else None
 
     def apply(self, event: MeetingEvent, received_at: datetime, question: tuple[str, str] | None) -> None:
         self.deliveries.append(event.delivery_id)
@@ -190,8 +213,11 @@ class Session:
             if question:
                 text, state = question
                 called = self.called(change)
-                if called is not None and state != "skipped_busy":
-                    self.addressee = called
+                if state != "skipped_busy":
+                    if called is not None:
+                        self.addressee, self.standing_in = called, False
+                    elif self._for_absent(change):
+                        self.standing_in = True
                 self.talking_with = (change.speaker_id, change.start_seconds)
                 if state == "skipped_busy":
                     self.skipped_question = text

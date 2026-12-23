@@ -31,9 +31,10 @@ flowchart LR
 | [`apps/api/openmeet_api/features/knowledge/`](../apps/api/openmeet_api/features/knowledge/), [`apps/api/openmeet_api/features/agent/`](../apps/api/openmeet_api/features/agent/) | Document upload, isolated PDF extraction, pgvector search, answer graph, and voice. |
 | [`apps/api/openmeet_api/features/connectors/`](../apps/api/openmeet_api/features/connectors/) | Read-only lookups through Composio and Treg, the few allowed changes, and the operator's own MCP servers. |
 | [`apps/api/openmeet_api/features/actions/`](../apps/api/openmeet_api/features/actions/) | Drafts, approvals, and the team list. The only code that changes anything in another app. |
+| [`apps/api/openmeet_api/features/proactive/`](../apps/api/openmeet_api/features/proactive/) | Notes and offers when the topic of a call changes, and the replay on past meetings. |
 | [`apps/api/openmeet_api/gateway/`](../apps/api/openmeet_api/gateway/), [`integrations/`](../integrations/) | Outside agents: tokens, policy, shared bot, MCP server, live events, and setup guides. |
 | [`apps/api/migrations/`](../apps/api/migrations/), [`apps/api/tests/`](../apps/api/tests/) | Database schema and backend test suite. |
-| [`apps/web/src/app/page.tsx`](../apps/web/src/app/page.tsx), [`apps/web/src/features/`](../apps/web/src/features/) | Feature-sliced Next.js dashboard views (`auth`, `meetings`, `actions`, `agents`, `knowledge`, `connectors`, `settings`). |
+| [`apps/web/src/app/page.tsx`](../apps/web/src/app/page.tsx), [`apps/web/src/features/`](../apps/web/src/features/) | Feature-sliced Next.js dashboard views (`auth`, `meetings`, `actions`, `agents`, `proactive`, `knowledge`, `connectors`, `settings`). |
 | [`apps/api/openmeet_api/console.py`](../apps/api/openmeet_api/console.py), [`apps/web/src/lib/api.ts`](../apps/web/src/lib/api.ts) | Serving the console, its sign-in, and the browser API client. |
 | [`infra/`](../infra/), [`compose.yaml`](../compose.yaml), [`bin/openmeet`](../bin/openmeet) | Dev database, Compose deployment, and the setup and operator CLI. |
 
@@ -48,6 +49,8 @@ flowchart LR
 | Archive and worker | PostgreSQL transcript export, summaries and retry, and one job per kind. | Fresh and upgrade migrations, timeout recovery, concurrent summary and indexing, and backup restoration. |
 | Outside agents | MCP server, per-agent tokens and limits, speech queue, approvals, and one bot shared by several agents. | A controlled call with two different agents. [Checklist](../integrations/opendual/README.md#checklist-for-a-real-call) |
 | Actions | Issues in Linear, Jira, and GitHub, Slack messages, and custom MCP tools, each after one approval. | Each app with a real account, and one ticket created from a real call. |
+| Proactive notes | A private note when a new topic matches something in the operator's apps, and an optional spoken offer. | Useful notes compared with interruptions in several replayed meetings, then one real call. |
+| Handover | An agent answers for someone within their brief, with private messages and work shown on screen after approval. | One real call where someone steps out and comes back. |
 | Operator access | Dashboard and command-line join, status, recovery lookup, and leave. | Clean install, reverse proxy routing, and CLI checks against a running API. |
 
 ## Release priorities

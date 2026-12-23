@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from typing import Literal
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -35,6 +36,8 @@ class ProviderKeys(BaseModel):
     # Otherwise the operator releases each answer first. A name in the call is not proof of who is asking.
     composio_everyone: bool = False
     treg_in_meetings: bool = False
+    # Whether OpenMeet looks things up by itself: never, as notes in the console, or also offering them aloud.
+    proactive: Literal["off", "private", "ask"] = "off"
     # Where approved work goes. Blank means OpenMeet does not offer to do it there.
     linear_team: str = Field(default="", max_length=100)
     jira_project: str = Field(default="", max_length=40, pattern=r"^\w*$")

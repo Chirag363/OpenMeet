@@ -69,6 +69,11 @@ def page(session: Session, view: str) -> HTMLResponse:
 <p id="answer">Say “{name},” then ask.</p>
 <ul id="sources"></ul>
 </section>
+<section id="work">
+<h2 id="work-title"></h2>
+<p id="work-by"></p>
+<div id="work-text"></div>
+</section>
 <footer id="captions" aria-label="Live captions"></footer>
 </main>
 <audio></audio>
@@ -103,7 +108,7 @@ async def screen_state(
     session: Annotated[Session, Depends(find)],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ) -> Response:
-    """Only what was already said aloud in the call. The stage token cannot fetch audio."""
+    """Only what was already said aloud in the call, or approved for the screen. The stage token cannot fetch audio."""
     if credentials is None or not (
         session.authenticates(credentials.credentials) or session.authenticates_stage(credentials.credentials)
     ):

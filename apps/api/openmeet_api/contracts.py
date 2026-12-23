@@ -11,7 +11,7 @@ from uuid import UUID
 
 from openmeet_api.features.meetings.summary import MeetingSummary
 from openmeet_api.gateway.policy import Risk, Visibility
-from openmeet_api.harness import TurnStatus
+from openmeet_api.harness import TurnKind, TurnStatus
 from openmeet_api.transports.base import Platform, Status
 
 
@@ -127,8 +127,50 @@ class AgentTurn(TypedDict):
     text: str
     sources: list[AnswerSource]
     status: TurnStatus
+    kind: TurnKind
+    title: str
     created_at: datetime
     expires_at: datetime
+
+
+class Handover(TypedDict):
+    agent_id: str
+    person: str
+    brief: str
+    approve: bool
+
+
+class Message(TypedDict):
+    id: UUID
+    agent_id: str
+    agent: str
+    from_operator: bool
+    text: str
+    created_at: datetime
+
+
+class Proactive(TypedDict):
+    """The setting, and what became of the notes so far."""
+
+    level: Literal["off", "private", "ask"]
+    notes: int
+    shared: int
+    dismissed: int
+    offers: int
+
+
+class ReplayedNote(TypedDict):
+    at: float
+    topic: str
+    text: str
+    sources: list[AnswerSource]
+    said_at: float | None
+    interrupts: bool
+
+
+class ProactiveReplay(TypedDict):
+    notes: list[ReplayedNote]
+    complete: bool
 
 
 class Action(TypedDict):
@@ -208,6 +250,7 @@ class Session(SessionItem):
     answer_ms: int | None
     agents: list[AttachedAgent]
     turns: list[AgentTurn]
+    handover: Handover | None
     sharing: bool
     transcript: list[TranscriptTurn]
     summary: NotRequired[MeetingSummary | None]

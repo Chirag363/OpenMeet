@@ -40,6 +40,7 @@ class RemoteAgent:
     def __init__(self, profile: Profile):
         self.profile = profile
         self.waiting: dict[str, tuple[Question, asyncio.Future[Reply]]] = {}
+        self.inbox: list[str] = []  # Private messages from the operator that it has not picked up yet.
         self.seen_at: float | None = None  # When it last called in.
 
     @property

@@ -4,9 +4,12 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { MeetingActions } from "@/features/actions/MeetingActions";
+import { HandoverCard } from "@/features/agents/HandoverCard";
 import { MeetingAgents } from "@/features/agents/MeetingAgents";
+import { PrivateChat } from "@/features/agents/PrivateChat";
 import { useConsole } from "@/features/console/ConsoleProvider";
 import { usePoll } from "@/features/console/usePoll";
+import { Replay } from "@/features/proactive/Replay";
 import { api, ApiError, type Session } from "@/lib/api";
 import { MeetingDetail } from "./MeetingDetail";
 import { terminal } from "./types";
@@ -88,6 +91,13 @@ export function MeetingPage() {
           <>
             <MeetingActions key={current.id} meetingId={current.id} />
             <MeetingAgents session={current} onChange={show} />
+            {(current.status === "listening" || (current.handover && !terminal(current.status))) && (
+              <HandoverCard key={`handover ${current.id}`} session={current} onChange={show} />
+            )}
+            {settings.database_configured && <PrivateChat key={`chat ${current.id}`} session={current} />}
+            {terminal(current.status) && current.transcript.length > 0 && (
+              <Replay key={`replay ${current.id}`} meetingId={current.id} />
+            )}
           </>
         )
       }

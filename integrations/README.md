@@ -59,6 +59,8 @@ Leave the meeting when it ends.
 | Read captions, wait for questions | Yes | Yes | Yes |
 | Ask to speak | No | Yes, you approve each time | Yes, goes straight to the queue |
 | Draft an issue or Slack message | No | Yes, you approve each one | Yes, you approve each one |
+| Show finished work on the shared screen | No | Yes, you approve each one | Yes, you approve each one |
+| Send you a private message | Yes | Yes | Yes |
 | Send the bot into a call, share the screen | No | No | Yes |
 
 Set **Who may see what it says** to **Only me, here** and its words stay in the console. It can then no longer speak, share the screen, or send the bot in.
@@ -71,6 +73,9 @@ An agent that cannot send the bot can still join a call the bot is already in.
 - Say an agent's name to ask it something. The bot's own name reaches the agent that sent it, or OpenMeet's assistant if you did.
 - Work people ask OpenMeet for, such as "file a ticket", goes to an agent that is in the call and waiting for questions. It arrives through `wait_for_question` like any other question. Turn off **Give it work** on the **Agents** page to have OpenMeet draft it instead.
 - `create_issue` and `send_message` use the apps you set up under **Connectors**. They only make drafts, and `get_meeting_context` shows what became of them.
+- `show_work` puts a title and plain text on the shared screen once you approve it, up to 1,500 characters on 30 lines. It waits 30 minutes for approval.
+- `message_operator` writes to you privately on the meeting's page. Your replies reach the agent through `wait_for_question`.
+- If you step out and choose an agent to answer for you, questions put to you reach it with `answering_for`, which has your name and your brief.
 - Questions wait 40 seconds for an answer. Requests to speak expire after a minute, or five minutes when they need approval.
 - Pass your own `request_id` when a call might be retried, so nothing is said twice.
 - `GET /gateway/events` streams meeting events with the same token (server-sent events). Send `Last-Event-ID` to get what you missed. After `stream.reset`, read the meeting again.

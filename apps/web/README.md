@@ -53,7 +53,8 @@ apps/web/
     ├── features/
     │   ├── console/                         # Shared console state, live events, polling, sidebar and header
     │   ├── actions/                         # Drafted tickets and messages, and their approval
-    │   ├── agents/                          # Outside agents: tokens, limits, and approvals in a call
+    │   ├── agents/                          # Outside agents: tokens, limits, approvals, handover, and private chat
+    │   ├── proactive/                       # Notes OpenMeet finds by itself, and trying that on a past meeting
     │   ├── auth/SignInPanel.tsx             # Auth gate with reveal toggle & offline recovery
     │   ├── v2/Speakerphone.tsx              # The speakerphone device shared by landing and console
     │   ├── v2/landing/                      # Landing sections, splash, beam, gateway, roadmap, footer

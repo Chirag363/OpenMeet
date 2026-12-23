@@ -151,9 +151,10 @@ def snapshot(session: Session) -> dict:
         "turns": [
             {"id": turn.id, "agent": turn.agent, "owner": turn.owner, "question": turn.question,
              "text": without_citations(turn.text), "sources": [asdict(source) for source in turn.sources],
-             "status": turn.status, "created_at": turn.created_at, "expires_at": turn.expires_at}
+             "status": turn.status, "kind": turn.kind, "title": turn.title, "created_at": turn.created_at, "expires_at": turn.expires_at}
             for turn in session.turns[-50:]
         ],
+        "handover": session.handover and asdict(session.handover),
         "sharing": session.sharing,
         "transcript": [
             asdict(utterance) for utterance in sorted(session.utterances, key=lambda utterance: utterance.start_seconds)
@@ -380,6 +381,8 @@ async def set_sharing(state, session: Session, share: bool) -> None:
     except TransportError:
         raise HTTPException(502, "Recall could not change screen sharing. Check that the host allows it.") from None
     session.sharing = share
+    if not share:
+        state.floor.take_down(session)
     probe.bus.publish("stage.updated", session.id, sharing=share)
 
 
@@ -550,8 +553,11 @@ async def ingest(stream: str, request: Request) -> Response:
         session = await probe.receive(event)
         if session is not None:
             floor = request.app.state.floor
-            if isinstance(event.content, Utterance) and asks_to_stop(event.content, session.names, session.talking_with):
-                await floor.stop(session)
+            if isinstance(event.content, Utterance):
+                if asks_to_stop(event.content, session.names, session.talking_with):
+                    await floor.stop(session)
+                elif (accepted := session.offer_reply(event.content)) is not None:
+                    await floor.answer_offer(session, accepted)
             floor.update(session)
     return Response(status_code=204)
 

@@ -57,8 +57,8 @@ const PHASES: { phase: string; title: string; body: string; status: Status }[] =
   {
     phase: "Phase 6",
     title: "Handover between people and agents",
-    body: "Join late and take the floor back, or leave early and hand it to your agent with clear limits. Share previews live.",
-    status: "Planned",
+    body: "Leave early and hand the floor to your agent with clear limits, then take it back. Notes appear when something you have fits the conversation.",
+    status: "In progress",
   },
   {
     phase: "Phase 7",

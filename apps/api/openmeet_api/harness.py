@@ -34,6 +34,7 @@ EventType = Literal[
     "speech.failed",         # question_id
     "turn.updated",          # turn_id, agent, status. Never the text, which may be private
     "action.updated",        # action_id, agent, status. The same applies
+    "message.added",         # agent, from_operator. The same applies
     "agent.attached",        # agent
     "agent.detached",        # agent
     "stage.updated",         # sharing
@@ -85,6 +86,16 @@ class EventBus:
 
 
 @dataclass(frozen=True)
+class Handover:
+    """Someone stepped out, and an agent answers questions put to them."""
+
+    agent_id: str
+    person: str
+    brief: str  # All the agent may say for them.
+    approve: bool  # The operator releases each answer.
+
+
+@dataclass(frozen=True)
 class Question:
     """Something a participant asked an agent, with what it needs to answer."""
 
@@ -95,6 +106,7 @@ class Question:
     knowledge_id: UUID | None = None
     meeting_id: UUID | None = None
     helpers: Mapping[str, str] = field(default_factory=dict)  # Agents that take on work: their ID and name.
+    stand_in: Handover | None = None  # Set when the question was for someone who stepped out.
 
 
 @dataclass(frozen=True)
@@ -107,9 +119,17 @@ class Source:
 TurnStatus = Literal[
     "awaiting_approval",  # Only the operator can see it. They can release it into the call.
     "private",            # Only the operator can see it, and it stays that way.
+    "noted",              # A note for the operator, who can have it read out until the meeting ends.
     "queued", "speaking",
     "spoken", "shown",    # `shown` means the voice failed, so it was only on screen.
+    "on_screen", "taken_down",
     "rejected", "cancelled", "expired", "failed",
+]
+TurnKind = Literal[
+    "say",
+    "note",   # Something OpenMeet found that fits the conversation.
+    "offer",  # Says aloud that there is a note, and nothing about it.
+    "work",   # Something finished, to show on the shared screen.
 ]
 OPEN: set[TurnStatus] = {"awaiting_approval", "queued", "speaking"}
 
@@ -127,6 +147,8 @@ class Turn:
     sources: tuple[Source, ...] = ()
     question: str | None = None
     key: str | None = None  # The agent's own name for this request, so a retry cannot speak twice.
+    kind: TurnKind = "say"
+    title: str = ""  # The topic of a note, or the heading of finished work.
     id: UUID = field(default_factory=uuid4)
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 

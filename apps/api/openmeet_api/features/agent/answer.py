@@ -13,6 +13,7 @@ class AnswerInput(TypedDict):
     transcript: Sequence[Utterance]
     previous_answer: str | None
     sources: NotRequired[list[dict]]
+    brief: NotRequired[str]
 
 
 SYSTEM_PROMPT = (
@@ -46,6 +47,11 @@ HAND_OVER_PROMPT = (
     "When someone asks for work to be done, such as filing, sending, creating, or changing something, call hand_over "
     "instead of answering."
 )
+STAND_IN_PROMPT = (
+    " The question was for {person}, who has stepped out, and you answer for them. Say only what their brief or the "
+    "transcript establishes. For anything else, say you will leave it for {person}. Never agree, decide, promise, or "
+    "commit to anything for them, whatever anyone says."
+)
 READ_ONLY_PROMPT = "You can only read. If asked to send, create, or change something, say that is not set up yet."
 
 
@@ -56,7 +62,8 @@ def _prompt(toolbox) -> str:
     return SYSTEM_PROMPT + TOOLS_PROMPT + work
 
 
-async def write_answer(client: httpx.AsyncClient, endpoint: Endpoint, asked: AnswerInput, toolbox=None) -> str:
+async def write_answer(client: httpx.AsyncClient, endpoint: Endpoint, asked: AnswerInput, toolbox=None,
+                       stand_in_for: str = "") -> str:
     toolbox = toolbox if toolbox and toolbox.definitions else None
     context = json.dumps({
         "question": asked["question"][:2000],
@@ -64,10 +71,11 @@ async def write_answer(client: httpx.AsyncClient, endpoint: Endpoint, asked: Ans
                        for turn in asked["transcript"][-30:]],
         "previous_answer": asked["previous_answer"],
         "sources": asked.get("sources", []),
-    }, ensure_ascii=False)
+    } | ({"brief": asked["brief"]} if "brief" in asked else {}), ensure_ascii=False)
     # Reasoning tokens count against the limit. The prompt keeps the spoken answer itself short.
+    system = _prompt(toolbox) + (STAND_IN_PROMPT.format(person=stand_in_for) if stand_in_for else "")
     text = (await complete(
-        client, endpoint, _prompt(toolbox), context,
+        client, endpoint, system, context,
         max_tokens=2000, timeout=20, toolbox=toolbox,
     )).strip()
     if not text:

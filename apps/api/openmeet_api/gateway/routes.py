@@ -1,3 +1,4 @@
+import asyncio
 from typing import Annotated
 from uuid import UUID
 
@@ -7,12 +8,16 @@ from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from openmeet_api import contracts
-from openmeet_api.features.meetings.routes import admin, bearer, get_session, security, snapshot
+from openmeet_api.core.ai import explain
+from openmeet_api.features.agent.assistant import Assistant
+from openmeet_api.features.meetings.routes import admin, bearer, get_session, security, set_sharing, snapshot
 from openmeet_api.features.meetings.session import TransportProbe
 from openmeet_api.gateway import events
 from openmeet_api.gateway.agents import Profile
 from openmeet_api.gateway.gateway import Gateway
 from openmeet_api.gateway.policy import Refused, Risk, Visibility
+from openmeet_api.harness import Handover, Question, without_citations
+from openmeet_api.transports.base import Status
 
 
 router = APIRouter()
@@ -118,7 +123,7 @@ async def _decide(request: Request, probe: TransportProbe, session_id: UUID, tur
     session = await get_session(probe, session_id)
     request.app.state.floor.update(session)  # Expires anything that is too old to approve.
     turn = next((item for item in session.turns if item.id == turn_id), None)
-    if turn is None or turn.status != "awaiting_approval":
+    if turn is None or turn.status not in ("awaiting_approval", "noted"):
         raise HTTPException(409, "That request is no longer waiting")
     return session, turn
 
@@ -129,7 +134,17 @@ async def approve_turn(
 ) -> contracts.Session:
     response.headers.update(security)
     session, turn = await _decide(request, probe, session_id, turn_id)
-    request.app.state.floor.release(session, turn)
+    if session.status != Status.LISTENING:
+        raise HTTPException(409, "The bot is not listening in the call")
+    if turn.kind == "work":
+        if not session.sharing:
+            await set_sharing(request.app.state, session, True)
+        # Sharing takes a moment. The agent may have taken it back, or someone else may have decided.
+        if turn.status != "awaiting_approval":
+            raise HTTPException(409, "That request is no longer waiting")
+        request.app.state.floor.show_work(session, turn)
+    else:
+        request.app.state.floor.release(session, turn)
     return snapshot(session)
 
 
@@ -139,8 +154,102 @@ async def reject_turn(
 ) -> contracts.Session:
     response.headers.update(security)
     session, turn = await _decide(request, probe, session_id, turn_id)
-    request.app.state.floor.set_turn(session, turn, "rejected")
+    floor = request.app.state.floor
+    if turn.kind == "note":
+        floor.withdraw_offers(session)
+    floor.set_turn(session, turn, "rejected")
     return snapshot(session)
+
+
+@router.delete("/transport/sessions/{session_id}/work")
+async def take_down_work(
+    session_id: UUID, request: Request, probe: Operator, response: Response,
+) -> contracts.Session:
+    """Clear finished work from the shared screen. The screen itself stays shared."""
+    response.headers.update(security)
+    session = await get_session(probe, session_id)
+    request.app.state.floor.take_down(session)
+    return snapshot(session)
+
+
+class HandoverInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    agent_id: Annotated[str, StringConstraints(max_length=40)]
+    person: Annotated[str, StringConstraints(strip_whitespace=True, max_length=40, pattern=r"^\w[\w .'-]*$")]
+    brief: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    approve: bool = True
+
+
+@router.put("/transport/sessions/{session_id}/handover")
+async def hand_over(
+    session_id: UUID, body: HandoverInput, request: Request, probe: Operator, response: Response,
+) -> contracts.Session:
+    """Step out, and let an agent answer questions put to you."""
+    response.headers.update(security)
+    session = await get_session(probe, session_id)
+    if session.status != Status.LISTENING:
+        raise HTTPException(409, "Wait until the bot is listening in the call")
+    helper = session.agents.get(body.agent_id)
+    if body.agent_id != "openmeet" and not (helper and helper.available()):
+        raise HTTPException(409, "Choose an agent that is in this call and may speak")
+    await request.app.state.floor.hand_over(session, Handover(**body.model_dump()))
+    return snapshot(session)
+
+
+@router.delete("/transport/sessions/{session_id}/handover")
+async def take_back(
+    session_id: UUID, request: Request, probe: Operator, response: Response,
+) -> contracts.Session:
+    response.headers.update(security)
+    session = await get_session(probe, session_id)
+    await request.app.state.floor.hand_over(session, None)
+    return snapshot(session)
+
+
+class MessageInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    agent_id: Annotated[str, StringConstraints(max_length=40)] = "openmeet"
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+@router.get("/transport/sessions/{session_id}/messages")
+async def read_messages(
+    session_id: UUID, probe: Operator, agents: Agents, response: Response,
+) -> list[contracts.Message]:
+    response.headers.update(security)
+    await get_session(probe, session_id)
+    return await agents.messages.all(session_id)
+
+
+@router.post("/transport/sessions/{session_id}/messages")
+async def send_message(
+    session_id: UUID, body: MessageInput, request: Request, probe: Operator, agents: Agents, response: Response,
+) -> list[contracts.Message]:
+    """Write to an agent in the meeting privately. OpenMeet itself replies at once, also after the meeting."""
+    response.headers.update(security)
+    session, state = await get_session(probe, session_id), request.app.state
+    if body.agent_id == "openmeet":
+        if state.credentials.ai is None:
+            raise HTTPException(409, "Set up an AI provider first")
+        earlier = [item["text"] for item in await agents.messages.all(session_id, "openmeet") if not item["from_operator"]]
+        try:
+            async with asyncio.timeout(34):
+                reply = await Assistant(
+                    state.http, state.credentials, state.connectors, state.knowledge, state.actions,
+                ).answer(Question(
+                    "private", body.text, tuple(sorted(session.utterances, key=lambda item: item.start_seconds)),
+                    earlier[-1] if earlier else None, session.knowledge_id, session.id), in_meeting=False)
+        except Exception as failure:
+            raise HTTPException(502, explain(failure.__cause__ or failure)) from None
+        await agents.message(session, "openmeet", "OpenMeet", body.text, from_operator=True)
+        await agents.message(session, "openmeet", "OpenMeet", without_citations(reply.text), from_operator=False)
+    else:
+        remote = session.agents.get(body.agent_id)
+        if remote is None or session.status.terminal:
+            raise HTTPException(409, "That agent is not in this call")
+        await agents.message(session, remote.id, remote.name, body.text, from_operator=True)
+        remote.inbox.append(body.text)
+    return await agents.messages.all(session_id)
 
 
 @router.get("/transport/events", response_class=StreamingResponse)

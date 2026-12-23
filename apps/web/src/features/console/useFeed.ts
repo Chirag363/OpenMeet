@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useState } from "react";
 
-export type FeedEvent = { type: string; meeting_id?: string | null; status?: string };
+export type FeedEvent = { type: string; meeting_id?: string | null; status?: string; from_operator?: boolean };
 /** `version` goes up when something changed. While connected there is no need to poll quickly. */
 export type Feed = { connected: boolean; version: number };
 

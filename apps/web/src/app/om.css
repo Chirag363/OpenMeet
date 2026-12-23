@@ -1,0 +1,180 @@
+/* Landing page tokens, namespaced "om" so they stay fixed regardless of the console theme. */
+@theme {
+  --color-om-paper: #F2F2ED;
+  --color-om-card: #FFFFFF;
+  --color-om-line: #E2E1DA;
+  --color-om-ink: #121212;
+  --color-om-ink-soft: #55544F;
+  --color-om-ink-faint: #8F8E86;
+  --color-om-night: #0D0F2E;
+  --color-om-night-2: #191C4A;
+  --color-om-signal: #2B33FF;
+  --color-om-signal-soft: #DCDDFF;
+  --color-om-tally: #FF5B2E;
+  --color-om-sage: #4F7A5C;
+  --color-om-ochre: #A8771C;
+  --color-om-plum: #7A4B8C;
+
+  --font-om-display: "Archivo Variable", system-ui, sans-serif;
+  --font-om-sans: "Instrument Sans Variable", system-ui, sans-serif;
+  --font-om-mono: "Fragment Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* The landing starts and ends on dark bands, so the canvas behind any overscroll matches them. */
+html:has(.om-root) {
+  background-color: var(--color-om-night);
+  overscroll-behavior: none;
+}
+
+body:has(.om-root) {
+  background-color: var(--color-om-paper);
+}
+
+@layer components {
+  .om-root {
+    color-scheme: light;
+    background-color: var(--color-om-paper);
+    color: var(--color-om-ink);
+    font-family: var(--font-om-sans);
+    font-size: 16px;
+    line-height: 1.6;
+  }
+
+  .om-root ::selection {
+    background: var(--color-om-signal);
+    color: #fff;
+  }
+
+  .om-root :focus-visible {
+    outline: 2px solid var(--color-om-signal);
+    outline-offset: 3px;
+  }
+
+  .om-root .om-dark :focus-visible {
+    outline-color: #fff;
+  }
+
+  .om-root h1,
+  .om-root h2,
+  .om-root h3,
+  .om-display {
+    font-family: var(--font-om-display);
+    font-stretch: 78%;
+    letter-spacing: -0.035em;
+    word-spacing: 0.12em;
+  }
+
+  .om-label {
+    font-family: var(--font-om-mono);
+    font-size: 11.5px;
+    line-height: 1.4;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  /* Printed halftone dots, masked so they fade into the band like ink on paper. */
+  .om-halftone {
+    background-image: radial-gradient(circle at center, rgba(255, 255, 255, 0.2) 0.9px, transparent 1.5px);
+    background-size: 7px 7px;
+    mask-image: radial-gradient(ellipse 70% 60% at 50% 100%, #000 10%, transparent 75%);
+  }
+
+  .om-halftone-top {
+    background-image: radial-gradient(circle at center, rgba(255, 255, 255, 0.16) 0.9px, transparent 1.5px);
+    background-size: 7px 7px;
+    mask-image: radial-gradient(ellipse 60% 70% at 85% 0%, #000 5%, transparent 70%);
+  }
+
+  .om-frost {
+    background: rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(14px) saturate(140%);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 24px 48px -24px rgba(5, 6, 25, 0.6);
+  }
+
+  /* The beam fired from the hero device: a comet trail that is brightest at its head. */
+  .om-beam-trail {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 3px;
+    height: 100%;
+    translate: -50% 0;
+    transform-origin: top;
+    border-radius: 3px;
+    background: linear-gradient(to bottom, rgba(91, 99, 255, 0) 0%, rgba(91, 99, 255, 0.35) 55%, #7c82ff 88%, #fff 100%);
+    box-shadow: 0 0 12px 1px rgba(91, 99, 255, 0.45);
+  }
+
+  .om-beam-head {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 14px;
+    height: 14px;
+    margin: -7px 0 0 -7px;
+    border-radius: 999px;
+    background: #fff;
+    box-shadow: 0 0 10px 4px rgba(169, 173, 255, 0.95), 0 0 36px 12px rgba(91, 99, 255, 0.7), 0 0 90px 30px rgba(43, 51, 255, 0.35);
+  }
+
+  /* Where the beam strikes: light spreads outward through the statement from the impact point. */
+  .om-spread {
+    --r: 0px;
+    --x: 50%;
+    --y: 0px;
+  }
+
+  .om-spread-dim {
+    color: color-mix(in srgb, var(--color-om-ink) 16%, transparent);
+  }
+
+  .om-spread-lit {
+    color: var(--color-om-ink);
+    -webkit-mask-image: radial-gradient(circle at var(--x) var(--y), #000 calc(var(--r) - 260px), transparent calc(var(--r) - 120px));
+    mask-image: radial-gradient(circle at var(--x) var(--y), #000 calc(var(--r) - 260px), transparent calc(var(--r) - 120px));
+  }
+
+  .om-spread-wave {
+    color: var(--color-om-signal);
+    text-shadow: 0 0 22px rgba(91, 99, 255, 0.5);
+    -webkit-mask-image: radial-gradient(circle at var(--x) var(--y), transparent calc(var(--r) - 340px), #000 calc(var(--r) - 200px), #000 calc(var(--r) - 60px), transparent var(--r));
+    mask-image: radial-gradient(circle at var(--x) var(--y), transparent calc(var(--r) - 340px), #000 calc(var(--r) - 200px), #000 calc(var(--r) - 60px), transparent var(--r));
+  }
+
+  .om-spread-ring {
+    position: absolute;
+    left: var(--x);
+    top: var(--y);
+    width: 44px;
+    height: 44px;
+    margin: -22px 0 0 -22px;
+    border-radius: 999px;
+    border: 2px solid rgba(124, 130, 255, 0.9);
+    box-shadow: 0 0 28px rgba(91, 99, 255, 0.6), inset 0 0 18px rgba(91, 99, 255, 0.45);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  @keyframes om-bar {
+    0%,
+    100% {
+      transform: scaleY(0.25);
+    }
+    50% {
+      transform: scaleY(1);
+    }
+  }
+
+  .om-bar {
+    transform-origin: center;
+    animation: om-bar 0.9s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .om-bar {
+      animation: none;
+      transform: scaleY(0.6);
+    }
+  }
+}

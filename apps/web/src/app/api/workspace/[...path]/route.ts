@@ -12,6 +12,23 @@ function response(data: unknown, status = 200) {
   return NextResponse.json(data, { status, headers: { "Cache-Control": "no-store" } });
 }
 
+async function safeJsonFromUpstream(result: Response): Promise<unknown> {
+  const raw = await result.text();
+  if (!raw) {
+    return result.ok
+      ? {}
+      : { detail: `OpenMeet API returned an empty error response (HTTP ${result.status}).` };
+  }
+  try {
+    return JSON.parse(raw);
+  } catch {
+    const snippet = raw.replace(/\s+/g, " ").trim().slice(0, 200);
+    return {
+      detail: snippet || `OpenMeet API returned an unexpected non-JSON response (HTTP ${result.status}).`,
+    };
+  }
+}
+
 function setSession(request: NextRequest, result: NextResponse, token: string) {
   result.cookies.set(cookieName, token, {
     httpOnly: true,
@@ -88,7 +105,7 @@ async function handle(request: NextRequest, context: Context) {
         return response({ detail: "Enter the operator token" }, 400);
       }
       const result = await requestBackend("settings", "GET", token);
-      const data: unknown = await result.json();
+      const data = await safeJsonFromUpstream(result);
       const session = response(data, result.status);
       if (result.ok) setSession(request, session, token);
       return session;
@@ -113,7 +130,7 @@ async function handle(request: NextRequest, context: Context) {
     const result = await requestBackend(
       path, method, token, bytes && !uploading ? new TextDecoder().decode(bytes) : bytes, filename ?? undefined,
     );
-    return response(await result.json(), result.status);
+    return response(await safeJsonFromUpstream(result), result.status);
   } catch {
     return response({ detail: "The OpenMeet backend did not respond. Check that it is running." }, 502);
   }

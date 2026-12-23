@@ -1,4 +1,4 @@
-import { api, type Source, type Summary } from "../../lib/api";
+import { api, type Source, type Summary } from "@/lib/api";
 
 export type SessionItem = {
   id: string;
@@ -66,18 +66,66 @@ const labels: Record<string, string> = {
 export const terminal = (status: string) => status === "ended" || status === "failed";
 export const platform = (name: string) => (name === "google_meet" ? "Google Meet" : "Zoom");
 export const label = (name: string | null) => (name ? labels[name] || name : "");
+
 export const nameForTime = (seconds: number) => {
-  const whole = Math.floor(seconds);
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+  const whole = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(whole / 3600);
+  const minutes = Math.floor((whole % 3600) / 60);
+  const secs = String(whole % 60).padStart(2, "0");
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${secs}`
+    : `${minutes}:${secs}`;
 };
 
 export function replyLabel(session: Session, openaiConfigured: boolean) {
   const status = session.answer_status;
   if (status === "interrupted") return label(status);
-  if (!openaiConfigured && (status === "pending" || !status)) return "Set up OpenAI to answer questions";
+  if (!openaiConfigured && (status === "pending" || !status)) {
+    return "Set up OpenAI to answer questions";
+  }
   if (status === "pending") return label(status);
   if (session.playback === "failed") return "Playback failed";
   return label(session.playback) || label(status) || "Waiting for the answer";
+}
+
+export function formatTranscriptMarkdown(session: Session): string {
+  const lines: string[] = [
+    `# ${session.name} (${platform(session.platform)})`,
+    "",
+    `- **Status:** ${label(session.status)}`,
+    `- **Session ID:** \`${session.id}\``,
+  ];
+  if (session.created_at) {
+    lines.push(`- **Started:** ${new Date(session.created_at).toISOString()}`);
+  }
+  if (session.summary) {
+    lines.push("", "## Summary", "", session.summary.overview);
+    if (session.summary.decisions.length > 0) {
+      lines.push("", "### Decisions", "");
+      for (const decision of session.summary.decisions) {
+        lines.push(`- ${decision}`);
+      }
+    }
+    if (session.summary.action_items.length > 0) {
+      lines.push("", "### Action items", "");
+      for (const item of session.summary.action_items) {
+        const meta = [item.owner, item.due ? `Due ${item.due}` : null].filter(Boolean).join(" · ");
+        lines.push(`- ${item.task}${meta ? ` (${meta})` : ""}`);
+      }
+    }
+  }
+  lines.push("", "## Transcript", "");
+  if (session.transcript.length === 0) {
+    lines.push("_No transcript turns recorded._");
+  } else {
+    for (const turn of session.transcript) {
+      lines.push(
+        `**[${nameForTime(turn.start_seconds)}] ${turn.speaker || "Participant"}:** ${turn.text}`,
+        "",
+      );
+    }
+  }
+  return lines.join("\n").trimEnd() + "\n";
 }
 
 export async function exportTranscript(session: Session) {
@@ -85,7 +133,10 @@ export async function exportTranscript(session: Session) {
     `sessions/${session.id}/transcript`,
   );
   const text = result.transcript
-    .map((turn) => `[${nameForTime(turn.start_seconds)}] ${turn.speaker || "Participant"}\n${turn.text}`)
+    .map(
+      (turn) =>
+        `[${nameForTime(turn.start_seconds)}] ${turn.speaker || "Participant"}\n${turn.text}`,
+    )
     .join("\n\n");
   const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
   const download = Object.assign(document.createElement("a"), {

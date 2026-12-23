@@ -45,6 +45,9 @@ async def status(response: Response, service: Service) -> contracts.ConnectorSta
         "composio": {
             "configured": bool(saved.composio_key), "in_meetings": saved.composio_in_meetings,
             "everyone": saved.composio_everyone, "error": error,
+            "places": {"linear": saved.linear_team, "jira": saved.jira_project, "github": saved.github_repo,
+                       "slack": saved.slack_channel},
+            "jira_issue_type": saved.jira_issue_type,
             "apps": [{"id": app, "label": label, "enabled": app in service.apps, "connected": linked.get(app, False)}
                      for app, label in APPS.items()],
         },
@@ -70,7 +73,8 @@ async def ask(body: Ask, request: Request, response: Response, service: Service)
         raise HTTPException(409, "Set up an AI provider first")
     try:
         async with asyncio.timeout(34):
-            reply = await Assistant(request.app.state.http, service.keys, service).answer(
+            reply = await Assistant(
+                request.app.state.http, service.keys, service, actions=request.app.state.actions).answer(
                 Question("private", body.question), in_meeting=False)
     except Exception as failure:
         raise HTTPException(502, explain(failure)) from None

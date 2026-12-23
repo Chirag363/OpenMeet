@@ -2,12 +2,14 @@
 
 import asyncio
 import logging
+import time
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+from openmeet_api.features.actions.actions import Asker, Rejected
 from openmeet_api.features.meetings.floor import APPROVAL_LIFETIME, QUEUE_LIFETIME
 from openmeet_api.features.meetings.links import identify_platform
 from openmeet_api.features.meetings.routes import StartMeeting, leave_meeting, set_sharing, start_meeting
@@ -66,6 +68,7 @@ class Gateway:
                 if session.status == Status.FAILED:
                     raise Refused("The meeting provider refused to send the bot")
             await self.attach(session, agent)
+            self.touch(agent)
             return session
 
     async def attach(self, session: Session, agent: Profile) -> None:
@@ -159,11 +162,29 @@ class Gateway:
             self.state.floor.set_turn(session, turn, "cancelled")
         return turn
 
+    def touch(self, agent: Profile) -> bool:
+        """Note that the agent is there. Work is only passed to agents that would hear about it."""
+        if self.live and (remote := self.live.agents.get(agent.id)):
+            remote.seen_at = time.monotonic()
+        return True
+
+    async def draft(self, agent: Profile, kind: str, **values: str) -> dict:
+        """Prepare a change in a connected app. The operator approves every one, whatever the agent's policy."""
+        self.require(agent, "draft_action", "You may listen but not ask for changes.")
+        session, actions = await self.meeting(agent), self.state.actions
+        if session.status.terminal:
+            raise Refused("That meeting has ended")
+        asker = Asker(agent.id, agent.name, session.id)
+        try:
+            return await (actions.draft_issue if kind == "issue" else actions.draft_message)(asker, **values)
+        except Rejected as error:
+            raise Refused(str(error)) from None
+
     def sees(self, agent: Profile, event: Event) -> bool:
         session = self.state.probe.sessions.get(event.meeting_id) if self.state.probe else None
         if session is None or agent.id not in session.agents:
             return False
-        return event.type != "turn.updated" or event.data["agent"] == agent.id
+        return event.type not in ("turn.updated", "action.updated") or event.data["agent"] == agent.id
 
     def refresh(self, agent: Profile) -> None:
         """Apply a policy change to the meeting in progress."""

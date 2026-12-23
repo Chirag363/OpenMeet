@@ -35,6 +35,7 @@ class AgentInput(BaseModel):
     owner: Annotated[str, StringConstraints(strip_whitespace=True, max_length=40, pattern=r"^[\w .'-]*$")] = ""
     risk: Risk = "draft_write"
     visibility: Visibility = "call_shareable"
+    takes_tasks: bool = True
 
 
 def found[T](value: T | None) -> T:
@@ -165,7 +166,9 @@ async def agent_events(
     if agent is None or agents.state.probe is None:
         raise HTTPException(401, "Invalid agent token", headers={"WWW-Authenticate": "Bearer"})
 
+    agents.touch(agent)
+
     async def allowed() -> bool:
-        return await agents.store.authenticate(token) is not None
+        return await agents.store.authenticate(token) is not None and agents.touch(agent)
 
     return events.respond(request, agents.state.probe.bus, lambda event: agents.sees(agent, event), allowed)

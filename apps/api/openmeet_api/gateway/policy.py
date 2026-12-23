@@ -13,6 +13,7 @@ LEVELS: list[Risk] = ["read_only", "draft_write", "sensitive_write"]
 ACTIONS: dict[str, tuple[Risk, bool]] = {
     "read": ("read_only", False),
     "request_to_speak": ("draft_write", False),
+    "draft_action": ("draft_write", False),  # The operator still approves each one.
     "speak": ("sensitive_write", True),
     "share_screen": ("sensitive_write", True),
     "send_bot": ("sensitive_write", True),

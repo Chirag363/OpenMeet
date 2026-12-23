@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -15,6 +15,7 @@ from openmeet_api.features.meetings.links import identify_platform
 from openmeet_api.features.meetings.routes import StartMeeting, leave_meeting, set_sharing, start_meeting
 from openmeet_api.features.meetings.session import Session, digest
 from openmeet_api.gateway.agents import AgentStore, Profile, RemoteAgent
+from openmeet_api.gateway.messages import MessageStore
 from openmeet_api.gateway.policy import Refused, first_status
 from openmeet_api.harness import OPEN, Event, Reply, Source, Turn, without_citations
 from openmeet_api.transports.base import Status
@@ -22,6 +23,8 @@ from openmeet_api.transports.base import Status
 
 logger = logging.getLogger("openmeet.gateway")
 MAX_TEXT = 1000
+MAX_WORK, MAX_LINES = 1500, 30  # What people can still read on the shared screen.
+WORK_LIFETIME = timedelta(minutes=30)
 MAX_OPEN_TURNS = 5
 
 
@@ -29,6 +32,7 @@ class Gateway:
     def __init__(self, state, store: AgentStore | None):
         self.state = state
         self.store = store
+        self.messages = MessageStore(store.db) if store else None
         self._joining = asyncio.Lock()  # Two agents with one link must not send two bots.
 
     @property
@@ -87,6 +91,8 @@ class Gateway:
         await self.store.detach(session.id, agent_id)
         remote.leave()
         self.state.floor.drop_turns(session, agent_id=agent_id)
+        if session.handover and session.handover.agent_id == agent_id:
+            await self.state.floor.hand_over(session, None)
         self.state.probe.bus.publish("agent.detached", session.id, agent=agent_id)
         return await self.leave_if_empty(session)
 
@@ -126,11 +132,13 @@ class Gateway:
         waiting = session.agents[agent.id].waiting.get(question_id) if question_id else None
         if question_id and waiting is None:
             raise Refused("Nobody is waiting for that answer any more. Leave out question_id to say it anyway.")
-        if sum(item.agent_id == agent.id and item.status in OPEN for item in session.turns) >= MAX_OPEN_TURNS:
-            raise Refused("You already have several requests waiting")
+        self._limit(session, agent)
         status = first_status(agent.risk, agent.visibility)
+        absent = waiting[0].stand_in if waiting else None
+        if absent and absent.approve and status == "queued":
+            status = "awaiting_approval"
         turn = Turn(
-            agent.id, agent.name, agent.owner, text, status,
+            agent.id, agent.name, absent.person if absent else agent.owner, text, status,
             datetime.now(timezone.utc) + (APPROVAL_LIFETIME if status == "awaiting_approval" else QUEUE_LIFETIME),
             tuple(Source(f"S{index}", name) for index, name in enumerate(sources, 1)),
             waiting[0].text if waiting else None, key,
@@ -148,6 +156,40 @@ class Gateway:
         return turn
 
     @staticmethod
+    def _limit(session: Session, agent: Profile) -> None:
+        if sum(item.agent_id == agent.id and item.status in OPEN for item in session.turns) >= MAX_OPEN_TURNS:
+            raise Refused("You already have several requests waiting")
+
+    async def show_work(self, agent: Profile, title: str, text: str, key: str | None) -> Turn:
+        """Finished work for the shared screen. The operator approves every one, whatever the agent's policy."""
+        self.require(agent, "show_work", "You may not show anything in the call.")
+        session, title, text = await self.meeting(agent), title.strip(), text.strip()
+        if not 0 < len(title) <= 100 or not 0 < len(text) <= MAX_WORK or len(text.splitlines()) > MAX_LINES:
+            raise Refused(f"Give a title of up to 100 characters, and text of up to {MAX_WORK} on {MAX_LINES} lines")
+        if key is not None and not 0 < len(key) <= 200:
+            raise Refused("Use a request_id of up to 200 characters")
+        if key and (earlier := next((item for item in session.turns if (item.agent_id, item.key) == (agent.id, key)), None)):
+            return self._same(earlier, text)
+        if session.status != Status.LISTENING:
+            raise Refused("The bot is not listening in the call yet")
+        self._limit(session, agent)
+        return self._same(await self.state.floor.request(session, Turn(
+            agent.id, agent.name, agent.owner, text, "awaiting_approval", datetime.now(timezone.utc) + WORK_LIFETIME,
+            key=key, kind="work", title=title)), text)
+
+    async def message(self, session: Session, agent_id: str, name: str, text: str, *, from_operator: bool) -> None:
+        if not await self.messages.add(session.id, agent_id, name, text, from_operator=from_operator):
+            raise Refused("You have sent too many messages in this meeting")
+        self.state.probe.bus.publish("message.added", session.id, agent=agent_id, from_operator=from_operator)
+
+    async def message_operator(self, agent: Profile, text: str) -> None:
+        self.require(agent, "message_operator", "You may not send messages.")
+        text = text.strip()
+        if not 0 < len(text) <= 2000:
+            raise Refused("Write between 1 and 2000 characters")
+        await self.message(await self.meeting(agent), agent.id, agent.name, text, from_operator=False)
+
+    @staticmethod
     def _same(turn: Turn, text: str) -> Turn:
         if turn.text != text:
             raise Refused("That request_id was already used for something else")
@@ -160,6 +202,8 @@ class Gateway:
             raise Refused("Unknown request")
         if turn.status in ("queued", "awaiting_approval"):
             self.state.floor.set_turn(session, turn, "cancelled")
+        elif turn.status == "on_screen":
+            self.state.floor.take_down(session)
         return turn
 
     def touch(self, agent: Profile) -> bool:
@@ -184,7 +228,7 @@ class Gateway:
         session = self.state.probe.sessions.get(event.meeting_id) if self.state.probe else None
         if session is None or agent.id not in session.agents:
             return False
-        return event.type not in ("turn.updated", "action.updated") or event.data["agent"] == agent.id
+        return event.type not in ("turn.updated", "action.updated", "message.added") or event.data["agent"] == agent.id
 
     def refresh(self, agent: Profile) -> None:
         """Apply a policy change to the meeting in progress."""

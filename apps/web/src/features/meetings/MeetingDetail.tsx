@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowDown,
@@ -99,6 +99,7 @@ export function MeetingDetail({
   settings,
   busy,
   refreshing,
+  agents,
   onStop,
   onRecover,
   onShare,
@@ -114,6 +115,7 @@ export function MeetingDetail({
   settings: Settings;
   busy: string;
   refreshing: boolean;
+  agents?: ReactNode;
   onStop: (session: Session) => void;
   onRecover: (session: Session) => void;
   onShare: (session: Session, share: boolean) => void;
@@ -416,8 +418,10 @@ export function MeetingDetail({
         )}
       </section>
 
+      {agents}
+
       {/* Live Spoken Q&A Stage */}
-      {(current.latest_question || current.status === "listening") && (
+      {(current.latest_question || current.answer || current.status === "listening") && (
         <SpotlightCard
           spotlightColor={answerActive ? "var(--signal-cyan)" : "var(--primary)"}
           intensity={0.12}
@@ -433,7 +437,7 @@ export function MeetingDetail({
             </div>
             <div className="flex items-center gap-3">
               {answerActive && <AcousticWaveform bars={12} active heightClass="h-5" />}
-              {current.latest_question && (
+              {(current.latest_question || current.answer) && (
                 <StatusPill
                   status={current.playback || current.answer_status}
                   label={replyLabel(current, settings.ai_configured)}
@@ -442,16 +446,18 @@ export function MeetingDetail({
             </div>
           </div>
 
-          {current.latest_question ? (
+          {current.latest_question || current.answer ? (
             <div className="mt-4 flex flex-col gap-3">
-              <div className="rounded-xl border border-line bg-surface-sunken p-4">
-                <p className="font-mono text-[10px] tracking-wider text-ink-4 uppercase">
-                  Addressed Question
-                </p>
-                <p className="mt-1 text-sm font-medium text-foreground">
-                  “{current.latest_question}”
-                </p>
-              </div>
+              {current.latest_question && (
+                <div className="rounded-xl border border-line bg-surface-sunken p-4">
+                  <p className="font-mono text-[10px] tracking-wider text-ink-4 uppercase">
+                    Addressed Question
+                  </p>
+                  <p className="mt-1 text-sm font-medium text-foreground">
+                    “{current.latest_question}”
+                  </p>
+                </div>
+              )}
 
               {current.answer && (
                 <div className="rounded-xl border border-primary/20 bg-primary/[0.05] p-4">
@@ -461,6 +467,9 @@ export function MeetingDetail({
                         Previous answer to “{current.answer_question}”
                       </p>
                     )}
+                  {current.answer_by && (
+                    <p className="mb-1 text-xs font-medium text-primary">{current.answer_by}</p>
+                  )}
                   <p className="text-sm leading-relaxed text-ink-1">{current.answer}</p>
                   {current.answer_ms != null && (
                     <p className="mt-2 text-xs text-ink-4">

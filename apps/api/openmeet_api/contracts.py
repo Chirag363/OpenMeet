@@ -1,0 +1,260 @@
+"""What the API returns. The console's TypeScript types are generated from these.
+
+After changing one, run `uv run python -m openmeet_api.contracts` here and `npm run types` in apps/web.
+"""
+
+import json
+from datetime import datetime
+from pathlib import Path
+from typing import NotRequired, TypedDict
+from uuid import UUID
+
+from openmeet_api.features.meetings.summary import MeetingSummary
+from openmeet_api.gateway.policy import Risk, Visibility
+from openmeet_api.harness import TurnStatus
+from openmeet_api.transports.base import Platform, Status
+
+
+OPENAPI = Path(__file__).parent / "../../../packages/contracts/openapi.json"  # Not in the Docker image.
+
+
+class AiProvider(TypedDict):
+    """An empty default model means the provider cannot do that job."""
+
+    id: str
+    label: str
+    configured: bool
+    chat: str
+    speech: str
+    embedding: str
+
+
+class AiModel(TypedDict):
+    provider: str
+    model: str
+
+
+class AiJobs(TypedDict):
+    chat: AiModel | None
+    speech: AiModel | None
+    embedding: AiModel | None
+
+
+class AiChoices(TypedDict):
+    chat_provider: str
+    chat_model: str
+    speech_provider: str
+    embedding_provider: str
+    custom_base_url: str
+    wake_names: str
+
+
+class Settings(TypedDict):
+    recall_configured: bool
+    recall_region: str
+    public_url: str
+    can_save: bool
+    database_configured: bool
+    knowledge_available: bool
+    ai_configured: bool
+    speech_configured: bool
+    embedding_configured: bool
+    ai: AiJobs
+    choices: AiChoices
+    providers: list[AiProvider]
+
+
+class SignedIn(TypedDict):
+    token: str
+    expires_at: datetime
+
+
+class SignIn(TypedDict):
+    id: UUID
+    device: str
+    created_at: datetime
+    expires_at: datetime
+    current: bool
+
+
+class KeyTestResult(TypedDict):
+    ok: bool
+    detail: str
+
+
+class ConnectionCheckResult(TypedDict):
+    public_url: bool
+    recall: NotRequired[bool]
+    text_model: NotRequired[bool]
+    speech_model: NotRequired[bool]
+    embedding_model: NotRequired[bool]
+    errors: dict[str, str]
+
+
+class SessionItem(TypedDict):
+    id: UUID
+    platform: Platform
+    name: str
+    status: Status
+    created_at: NotRequired[datetime]
+
+
+class TranscriptTurn(TypedDict):
+    speaker_id: int
+    speaker: str | None
+    text: str
+    start_seconds: float
+    end_seconds: float | None
+
+
+class AnswerSource(TypedDict):
+    id: str
+    filename: str
+    page: int | None
+
+
+class AttachedAgent(TypedDict):
+    id: str
+    name: str
+    owner: str
+
+
+class AgentTurn(TypedDict):
+    id: UUID
+    agent: str
+    owner: str
+    question: str | None
+    text: str
+    sources: list[AnswerSource]
+    status: TurnStatus
+    created_at: datetime
+    expires_at: datetime
+
+
+class Agent(TypedDict):
+    id: UUID
+    name: str
+    owner: str
+    risk: Risk
+    visibility: Visibility
+    created_at: datetime
+    last_used_at: datetime | None
+
+
+class AgentWithToken(TypedDict):
+    """The token is shown once. Only its digest is stored."""
+
+    agent: Agent
+    token: str
+
+
+class Session(SessionItem):
+    knowledge_id: UUID | None
+    reason: str | None
+    provider_bot_id: UUID | None
+    agent_ready: bool
+    leave_accepted: bool
+    can_release_join: bool
+    playback: str | None
+    latest_question: str | None
+    skipped_question: str | None
+    answer_question: str | None
+    answer: str | None
+    answer_status: str | None
+    answer_sources: list[AnswerSource]
+    answer_by: str
+    answer_ms: int | None
+    agents: list[AttachedAgent]
+    turns: list[AgentTurn]
+    sharing: bool
+    transcript: list[TranscriptTurn]
+    summary: NotRequired[MeetingSummary | None]
+    summary_status: NotRequired[str | None]
+    summary_error: NotRequired[str | None]
+
+
+class TranscriptDownload(TypedDict):
+    name: str
+    platform: Platform
+    transcript: list[TranscriptTurn]
+
+
+class QueuedClip(TypedDict):
+    clip_id: UUID
+    status: str
+
+
+class Deleted(TypedDict):
+    deleted: bool
+
+
+class Queued(TypedDict):
+    queued: bool
+
+
+class SpokenAnswers(TypedDict):
+    allow_spoken_answers: bool
+
+
+class NewKnowledgeBase(SpokenAnswers):
+    id: UUID
+    name: str
+
+
+class KnowledgeBase(NewKnowledgeBase):
+    document_count: int
+    ready_count: int
+    pending_count: int
+
+
+class NewDocument(TypedDict):
+    id: UUID
+
+
+class Document(NewDocument):
+    filename: str
+    status: str
+    error: str | None
+
+
+class TregStatus(TypedDict):
+    configured: bool
+    in_meetings: bool
+
+
+class ConnectedApp(TypedDict):
+    id: str
+    label: str
+    enabled: bool
+    connected: bool
+
+
+class ComposioStatus(TregStatus):
+    everyone: bool
+    error: str | None
+    apps: list[ConnectedApp]
+
+
+class ConnectorStatus(TypedDict):
+    treg: TregStatus
+    composio: ComposioStatus
+
+
+class ConnectorLink(TypedDict):
+    url: str
+
+
+class PrivateAnswer(TypedDict):
+    answer: str
+    used: list[str]
+
+
+def openapi() -> str:
+    from openmeet_api.main import app
+
+    return json.dumps(app.openapi(), indent=2, ensure_ascii=False) + "\n"
+
+
+if __name__ == "__main__":
+    OPENAPI.parent.mkdir(parents=True, exist_ok=True)
+    OPENAPI.write_text(openapi())

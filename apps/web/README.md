@@ -2,30 +2,26 @@
 
 Next.js 16 + React 19 product landing page and operator console using Tailwind CSS v4, `shadcn/ui` primitives, `@react-bits` animated components, Motion (`motion/react`), GSAP (`@gsap/react` + `ScrollTrigger`), and Lenis smooth scrolling, and offline-bundled variable fonts (`Archivo`, `Instrument Sans`, `Fragment Mono`).
 
-All authenticated operator calls flow through a same-origin BFF proxy (`/api/workspace/*`) so the operator token stays inside an `HttpOnly`, `SameSite=Strict` cookie and FastAPI never needs to be exposed directly to browsers.
+Production builds are plain files in `out/`, served by the API, so there is no Node.js server. The browser calls `/api/workspace/*` on the same address with an `HttpOnly`, `SameSite=Strict` cookie. The API turns that into its own token check ([`console.py`](../api/openmeet_api/console.py)).
 
 ## Routes
 
 - **`/`** — Product landing page: splash intro, letter-animated hero with the speakerphone that spins and fires a beam on scroll, agent gateway merge, pinned call walkthrough, safety model, self-host tabs, horizontal roadmap, and footer.
-- **`/console`** — Authenticated operator console (`?view=meetings|knowledge|settings`) with light and dark themes and a token sign-in gate.
+- **`/console`** — Authenticated operator console with light and dark themes and a token sign-in gate. Opens the latest meeting.
+- **`/console?meeting=<id>`**, **`/console/setup`**, **`/console/agents`**, **`/console/knowledge`**, **`/console/connectors`**, **`/console/settings`** — Console pages. Older `?view=` links redirect here.
 
-## Authentication & Proxy Flow
+## Signing In
 
 ```mermaid
 sequenceDiagram
     participant B as Browser
-    participant N as Next.js (/api/workspace/*)
-    participant A as FastAPI (/transport/*)
+    participant A as API
 
-    B->>N: POST /api/workspace/login (token)
-    Note over N: Verifies Origin matches Host
-    N->>A: GET /transport/settings (Bearer token)
-    A-->>N: 200 OK
-    N-->>B: Set HttpOnly, SameSite=Strict cookie
-    B->>N: GET /api/workspace/sessions
-    N->>A: GET /transport/sessions (Bearer from cookie)
-    A-->>N: Session list (Cache-Control: no-store)
-    N-->>B: JSON response (safe non-JSON fallback)
+    B->>A: POST /api/workspace/login (operator token, device name)
+    Note over A: Checks that Origin matches the address
+    A-->>B: HttpOnly, SameSite=Strict cookie with a new sign-in token
+    B->>A: GET /api/workspace/sessions (cookie)
+    A-->>B: The same answer as GET /transport/sessions
 ```
 
 ## Directory Layout
@@ -37,8 +33,7 @@ apps/web/
 ├── postcss.config.mjs                       # Tailwind CSS v4 PostCSS plugin
 └── src/
     ├── app/
-    │   ├── api/workspace/[...path]/route.ts # Allowlisted BFF proxy + CSRF origin check
-    │   ├── console/page.tsx                 # Operator console shell (smart polling, sidebar)
+    │   ├── console/                         # Console layout and one page per address
     │   ├── globals.css                      # Light and dark theme tokens & console utilities
     │   ├── om.css                           # Landing page tokens, beam, and spread effects
     │   ├── icon.svg                         # Speakerphone triangle app icon
@@ -56,14 +51,18 @@ apps/web/
     │   ├── StatusPill.tsx                   # Semantic accessible status badge
     │   └── ThemeToggle.tsx                  # Light / dark switch for the console
     ├── features/
+    │   ├── console/                         # Shared console state, live events, polling, sidebar and header
+    │   ├── agents/                          # Outside agents: tokens, limits, and approvals in a call
     │   ├── auth/SignInPanel.tsx             # Auth gate with reveal toggle & offline recovery
     │   ├── v2/Speakerphone.tsx              # The speakerphone device shared by landing and console
     │   ├── v2/landing/                      # Landing sections, splash, beam, gateway, roadmap, footer
     │   ├── meetings/                        # Join form, searchable history, live detail & transcript
     │   ├── knowledge/KnowledgeView.tsx      # Vault CRUD, egress approval dialogs, drop-zone upload
-    │   └── settings/SettingsView.tsx        # Encrypted vault form + per-service diagnostics matrix
+    │   ├── setup/                           # Steps from an empty install to a first answer
+    │   └── settings/                        # Provider keys, connection check, signed-in devices
     └── lib/
         ├── api.ts                           # Typed fetch helper with safe non-JSON error handling
+        ├── openapi.ts                       # Generated API types. Run `npm run types` to update
         └── utils.ts                         # cn() Tailwind class merge helper
 ```
 
@@ -76,7 +75,7 @@ npm ci
 npm run dev
 ```
 
-By default, the proxy forwards to `OPENMEET_BACKEND_URL=http://127.0.0.1:8000`. Set `OPENMEET_DASHBOARD_HTTPS=1` when terminating TLS at a reverse proxy so session cookies receive the `Secure` attribute.
+`npm run dev` passes `/api/workspace/*` on to `OPENMEET_BACKEND_URL`, which defaults to `http://127.0.0.1:8000`.
 
 ## Checks
 

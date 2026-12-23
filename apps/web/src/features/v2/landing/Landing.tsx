@@ -341,11 +341,11 @@ const MODES = [
     dark: false,
   },
   {
-    tag: "Integrated · on the roadmap",
+    tag: "Integrated · in testing",
     tone: "planned" as const,
     title: "Your agent, in the call",
-    body: "OpenDual, Claude Code, Codex, or any MCP client attaches with a scoped token. It keeps its own memory and reasoning; OpenMeet runs the meeting.",
-    points: ["MCP, REST with live events, and A2A", "Scoped tokens you can revoke", "Speaks for a named person", "Hands tasks back to your tools"],
+    body: "OpenDual, Claude Code, Codex, or any MCP client attaches with its own token. It keeps its own memory and reasoning; OpenMeet runs the meeting.",
+    points: ["MCP tools and live events", "Tokens you can revoke, limits you set", "Says who it speaks for", "Several agents share one bot"],
     dark: true,
   },
 ];

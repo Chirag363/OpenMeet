@@ -1,4 +1,5 @@
 from collections import deque
+from dataclasses import asdict
 from datetime import datetime
 from uuid import UUID
 
@@ -7,6 +8,8 @@ from psycopg.types.json import Jsonb
 
 from openmeet_api.features.knowledge.store import KnowledgeStore
 from openmeet_api.features.meetings.session import ActiveSessionError, Session
+from openmeet_api.gateway.agents import Profile, RemoteAgent
+from openmeet_api.harness import OPEN, Source, Turn
 from openmeet_api.jobs.queue import enqueue
 from openmeet_api.transports.base import MeetingEvent, Platform, Status, Utterance
 
@@ -23,10 +26,12 @@ class MeetingStore:
                     raise ActiveSessionError("Select a base approved for spoken answers with indexed documents")
             try:
                 await conn.execute(
-                    """INSERT INTO meetings (id, platform, name, url_digest, agent_token_digest, status, knowledge_id, created_at)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+                    """INSERT INTO meetings (id, platform, name, url_digest, agent_token_digest, status, knowledge_id, created_at,
+                                             started_by)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                     (session.id, session.platform.value, session.name, session.url_digest,
-                     session.agent_token_digest, session.status.value, session.knowledge_id, session.created_at),
+                     session.agent_token_digest, session.status.value, session.knowledge_id, session.created_at,
+                     session.started_by),
                 )
             except UniqueViolation:
                 await conn.rollback()
@@ -73,6 +78,14 @@ class MeetingStore:
                    ORDER BY (q.state = 'skipped_busy'), u.start_seconds DESC, q.received_at DESC""",
                 (meeting_id,),
             )).fetchall()
+            agents = await (await conn.execute(
+                "SELECT a.* FROM meeting_agents m JOIN agents a ON a.id = m.agent_id WHERE m.meeting_id = %s",
+                (meeting_id,),
+            )).fetchall()
+            turns = await (await conn.execute(
+                """SELECT id, agent_id, agent, owner, question, text, sources, status, key, created_at, expires_at
+                   FROM turns WHERE meeting_id = %s ORDER BY created_at DESC LIMIT 100""", (meeting_id,),
+            )).fetchall()
         latest = next((item for item in questions if item["state"] != "skipped_busy"), None)
         skipped = next((item for item in questions if item["state"] == "skipped_busy"), None)
         pending = latest is not None and latest["state"] == "pending"
@@ -95,6 +108,10 @@ class MeetingStore:
             answer=answer["answer"] if answer else None,
             answer_sources=answer["sources"] if answer else [],
             answer_status=answer_status,
+            started_by=str(row["started_by"]) if row["started_by"] else None,
+            agents={str(item["id"]): RemoteAgent(Profile.of(item)) for item in agents},
+            turns=[Turn(**item | {"sources": tuple(Source(**source) for source in item["sources"])})
+                   for item in reversed(turns)],
         )
 
     async def save(self, session):
@@ -171,6 +188,35 @@ class MeetingStore:
                WHERE meeting_id = %s AND delivery_id = %s AND state = 'pending'""",
             (state, meeting_id, event_id),
         )
+
+    async def add_turn(self, meeting_id: UUID, turn: Turn) -> Turn | None:
+        """Record a new turn. If the agent already used this key here, return the turn it belongs to instead."""
+        async with self.db.transaction() as conn:
+            added = await conn.execute(
+                """INSERT INTO turns (id, meeting_id, agent_id, agent, owner, question, text, sources, status, key,
+                                      created_at, expires_at)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING""",
+                (turn.id, meeting_id, turn.agent_id, turn.agent, turn.owner, turn.question, turn.text,
+                 Jsonb([asdict(source) for source in turn.sources]), turn.status, turn.key, turn.created_at,
+                 turn.expires_at),
+            )
+            if added.rowcount:
+                return None
+            row = await (await conn.execute(
+                """SELECT id, agent_id, agent, owner, question, text, status, key, created_at, expires_at FROM turns
+                   WHERE meeting_id = %s AND agent_id = %s AND key = %s""", (meeting_id, turn.agent_id, turn.key),
+            )).fetchone()
+            return Turn(**row)
+
+    async def save_turn(self, turn: Turn) -> None:
+        async with self.db.transaction() as conn:
+            await conn.execute(
+                "UPDATE turns SET status = %s, expires_at = %s WHERE id = %s", (turn.status, turn.expires_at, turn.id))
+
+    async def expire_turns(self) -> None:
+        """After a restart nobody is waiting for these any more."""
+        async with self.db.transaction() as conn:
+            await conn.execute("UPDATE turns SET status = 'expired' WHERE status = ANY(%s)", (list(OPEN),))
 
     async def archive(self, meeting_id: UUID):
         async with self.db.transaction() as conn:

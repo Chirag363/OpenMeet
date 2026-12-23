@@ -1,72 +1,23 @@
-export type AiJob = "chat" | "speech" | "embedding";
+import type { components } from "./openapi";
 
-export type AiProvider = {
-  id: string;
-  label: string;
-  configured: boolean;
-  /** Default model for each job. Blank means the provider cannot do it. */
-  chat: string;
-  speech: string;
-  embedding: string;
-};
-
-export type Settings = {
-  recall_configured: boolean;
-  ai_configured: boolean;
-  speech_configured: boolean;
-  embedding_configured: boolean;
-  ai: Record<AiJob, { provider: string; model: string } | null>;
-  choices: {
-    chat_provider: string;
-    chat_model: string;
-    speech_provider: string;
-    embedding_provider: string;
-    custom_base_url: string;
-    wake_names: string;
-  };
-  providers: AiProvider[];
-  recall_region: string;
-  can_save: boolean;
-  database_configured: boolean;
-  knowledge_available: boolean;
-};
-
-export type ConnectionCheckResult = {
-  public_url: boolean;
-  recall: boolean;
-  text_model: boolean;
-  speech_model?: boolean;
-  embedding_model?: boolean;
-  errors: Partial<Record<"public_url" | "recall" | "text_model" | "speech_model" | "embedding_model", string>>;
-};
-
-export type KnowledgeBase = {
-  id: string;
-  name: string;
-  document_count: number;
-  ready_count: number;
-  pending_count: number;
-  allow_spoken_answers: boolean;
-};
-
-export type Document = {
-  id: string;
-  filename: string;
-  status: string;
-  error: string | null;
-};
-
-export type Source = {
-  id: string;
-  filename: string;
-  page: number | null;
-};
-
-export type Summary = {
-  overview: string;
-  decisions: string[];
-  action_items: { task: string; owner: string | null; due: string | null }[];
-};
+// Generated from the API by `npm run types`. Do not write response types by hand.
+type Schemas = components["schemas"];
+export type AiJob = keyof Schemas["AiJobs"];
+export type AiProvider = Schemas["AiProvider"];
+export type Settings = Schemas["Settings"];
+export type ConnectionCheckResult = Schemas["ConnectionCheckResult"];
+export type KeyTestResult = Schemas["KeyTestResult"];
+export type Connectors = Schemas["ConnectorStatus"];
+export type PrivateAnswer = Schemas["PrivateAnswer"];
+export type SignIn = Schemas["SignIn"];
+export type Agent = Schemas["Agent"];
+export type AgentWithToken = Schemas["AgentWithToken"];
+export type AgentTurn = Schemas["AgentTurn"];
+export type KnowledgeBase = Schemas["KnowledgeBase"];
+export type Document = Schemas["Document"];
+export type SessionItem = Schemas["SessionItem"];
+export type Session = Schemas["Session"];
+export type TranscriptDownload = Schemas["TranscriptDownload"];
 
 export class ApiError extends Error {
   constructor(

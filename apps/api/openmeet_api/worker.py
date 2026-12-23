@@ -21,6 +21,7 @@ from openmeet_api.jobs.queue import claim, finish
 
 
 logger = logging.getLogger("openmeet.worker")
+KINDS = ("summary", "index_document")
 PERMANENT_PROVIDER_STATUSES = {400, 401, 403, 404, 413, 422}
 
 
@@ -105,8 +106,8 @@ async def consume(db: Postgres, client: httpx.AsyncClient, kind: str) -> None:
             finally:
                 logger.info("kind=%s attempt=%d queue_seconds=%.2f processing_seconds=%.2f",
                             kind, job["attempts"], job["queue_seconds"], time.monotonic() - start)
-        except DatabaseError:
-            logger.warning("Worker database connection interrupted (kind=%s)", kind)
+        except Exception as error:  # One bad job must not stop the ones after it.
+            logger.warning("Worker interrupted (kind=%s, error=%s)", kind, type(error).__name__)
             await asyncio.sleep(3)
 
 
@@ -116,7 +117,7 @@ async def run():
         raise SystemExit("Set OPENMEET_DATABASE_URL to run the worker")
     await db.migrate()
     async with httpx.AsyncClient(timeout=30, trust_env=False) as client, asyncio.TaskGroup() as consumers:
-        for kind in ("summary", "index_document"):
+        for kind in KINDS:
             consumers.create_task(consume(db, client, kind))
 
 

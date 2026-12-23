@@ -2,7 +2,6 @@
 
 import { FormEvent, useState } from "react";
 import {
-  Activity,
   AlertTriangle,
   Check,
   Copy,
@@ -30,7 +29,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import { type AiJob, type ConnectionCheckResult, type Settings } from "@/lib/api";
+import { type AiJob, api, type Settings } from "@/lib/api";
+import { ConnectionCheck } from "./ConnectionCheck";
+import { SignIns } from "./SignIns";
 
 const WEBHOOK_PATHS = [
   { label: "Lifecycle events", path: "/transport/recall/lifecycle" },
@@ -51,18 +52,12 @@ export function SettingsView({
   settings,
   busy,
   active,
-  checkResult,
-  checkedAt,
   onSave,
-  onCheck,
 }: {
   settings: Settings;
   busy: string;
   active: boolean;
-  checkResult: ConnectionCheckResult | null;
-  checkedAt: string | null;
   onSave: (event: FormEvent<HTMLFormElement>) => void;
-  onCheck: () => void;
 }) {
   const [region, setRegion] = useState(settings.recall_region);
   const [choices, setChoices] = useState(settings.choices);
@@ -77,7 +72,7 @@ export function SettingsView({
     try {
       await navigator.clipboard.writeText(path);
       setCopiedPath(path);
-      toast.success(`Copied ${path}`);
+      toast.success("Copied");
       setTimeout(() => setCopiedPath(""), 1800);
     } catch {
       toast.error("Could not access clipboard");
@@ -86,38 +81,12 @@ export function SettingsView({
 
   const providerLabel = (id?: string) => settings.providers.find((item) => item.id === id)?.label ?? "Provider";
   const custom = choices.chat_provider === "custom";
-  const chatDefault = settings.providers.find(
+  const chatProvider = settings.providers.find(
     (item) => item.id === (choices.chat_provider || settings.ai.chat?.provider),
-  )?.chat;
-
-  const diagnosticRows = checkResult
-    ? (
-        [
-          { key: "public_url", name: "Public URL", hint: "Recall can reach this server" },
-          { key: "recall", name: "Recall.ai Bot API", hint: `Region: ${settings.recall_region}` },
-          {
-            key: "text_model",
-            name: `${providerLabel(settings.ai.chat?.provider)} answers`,
-            hint: settings.ai.chat?.model,
-          },
-          {
-            key: "speech_model",
-            name: `${providerLabel(settings.ai.speech?.provider)} voice`,
-            hint: settings.ai.speech?.model,
-          },
-          {
-            key: "embedding_model",
-            name: `${providerLabel(settings.ai.embedding?.provider)} knowledge search`,
-            hint: settings.ai.embedding?.model,
-          },
-        ] as const
-      )
-        .filter((row) => checkResult[row.key] !== undefined)
-        .map((row) => ({ ...row, ok: checkResult[row.key], hint: checkResult.errors[row.key] ?? row.hint }))
-    : [];
+  );
 
   return (
-    <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.2fr_1fr]">
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
       {/* Encrypted Provider Vault */}
       <SpotlightCard
         spotlightColor="var(--primary)"
@@ -269,12 +238,17 @@ export function SettingsView({
           })}
 
           <TextField
+            key={chatProvider?.id}
             name="chat_model"
             label={custom ? "Answer model" : "Answer model (optional)"}
-            placeholder={chatDefault || "Model name"}
+            placeholder={chatProvider?.chat || "Model name"}
             required={custom}
             value={choices.chat_model}
             onChange={(chat_model) => setChoices((prev) => ({ ...prev, chat_model }))}
+            // Suggestions only, so a failed lookup still leaves a field you can type in.
+            suggest={
+              chatProvider?.configured ? () => api<string[]>(`settings/models/${chatProvider.id}`) : undefined
+            }
           />
 
           {custom ? (
@@ -336,70 +310,8 @@ export function SettingsView({
 
       {/* Right Column: Live Connection Diagnostics & Infrastructure */}
       <div className="flex flex-col gap-5">
-        <section className="rounded-2xl border border-line bg-card p-6">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <span className="inline-flex size-9 items-center justify-center rounded-xl border border-signal-cyan/25 bg-signal-cyan/10 text-signal-cyan">
-                <Activity className="size-4" aria-hidden="true" />
-              </span>
-              <div>
-                <h2 className="font-display text-base font-semibold text-foreground">
-                  Connection Diagnostics
-                </h2>
-                <p className="text-xs text-ink-4">
-                  Live credential and model availability check
-                </p>
-              </div>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={!!busy || !settings.recall_configured || !settings.ai_configured}
-              onClick={onCheck}
-              className="rounded-lg border-line-strong bg-surface-sunken hover:bg-surface-raised"
-            >
-              {busy === "check" ? (
-                <>
-                  <Loader2 data-icon="inline-start" className="animate-spin" />
-                  Checking…
-                </>
-              ) : (
-                "Check connections"
-              )}
-            </Button>
-          </div>
-
-          {diagnosticRows.length > 0 ? (
-            <div className="mt-5 flex flex-col gap-2">
-              {diagnosticRows.map((row) => (
-                <div
-                  key={row.name}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-sunken px-3.5 py-2.5"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-medium text-foreground">{row.name}</p>
-                    <p className="break-words text-[11px] text-ink-4">{row.hint}</p>
-                  </div>
-                  <StatusPill
-                    status={row.ok ? "operational" : "unavailable"}
-                    label={row.ok ? "Operational" : "Failed"}
-                  />
-                </div>
-              ))}
-              {checkedAt && (
-                <p className="mt-1 font-mono text-[10px] text-ink-5">
-                  Last checked at {checkedAt}
-                </p>
-              )}
-            </div>
-          ) : (
-            <div className="mt-5 rounded-xl border border-dashed border-line bg-surface-sunken/60 p-4 text-xs leading-relaxed text-ink-4">
-              Run <span className="text-foreground">Check connections</span> after saving your keys. It
-              checks that each service accepts your keys.
-            </div>
-          )}
-        </section>
+        <ConnectionCheck />
+        <SignIns />
 
         <section className="rounded-2xl border border-line bg-card p-6">
           <div className="flex items-center gap-2.5">
@@ -433,12 +345,6 @@ export function SettingsView({
               okText="Enabled"
               offText="Key needed"
             />
-            <InfraRow
-              label="SameSite=Strict BFF Proxy"
-              ok
-              okText="Active"
-              offText=""
-            />
           </div>
 
           <Separator className="my-5 bg-fill-strong" />
@@ -446,9 +352,9 @@ export function SettingsView({
           <div className="flex flex-col gap-2">
             <p className="flex items-center gap-1.5 font-mono text-[11px] font-medium text-ink-2">
               <Webhook className="size-3.5 text-primary" aria-hidden="true" />
-              Public Callback Paths
+              Recall webhook addresses
             </p>
-            {WEBHOOK_PATHS.map((item) => (
+            {WEBHOOK_PATHS.map(({ label, path }) => ({ label, path: `${settings.public_url}${path}` })).map((item) => (
               <div
                 key={item.path}
                 className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface-sunken px-3 py-2"
@@ -496,6 +402,7 @@ function TextField({
   required,
   value,
   onChange,
+  suggest,
 }: {
   name: string;
   label: string;
@@ -503,7 +410,9 @@ function TextField({
   required?: boolean;
   value: string;
   onChange: (value: string) => void;
+  suggest?: () => Promise<string[]>;
 }) {
+  const [options, setOptions] = useState<string[] | null>(null);
   return (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={name} className="text-xs font-medium text-ink-2">
@@ -518,8 +427,19 @@ function TextField({
         required={required}
         autoComplete="off"
         spellCheck={false}
+        list={options ? `${name}-options` : undefined}
+        onFocus={() => {
+          if (suggest && !options) suggest().then(setOptions, () => {});
+        }}
         className="h-10 border-line-strong bg-surface-sunken font-mono text-xs placeholder:text-ink-5"
       />
+      {options && (
+        <datalist id={`${name}-options`}>
+          {options.map((option) => (
+            <option key={option} value={option} />
+          ))}
+        </datalist>
+      )}
     </div>
   );
 }

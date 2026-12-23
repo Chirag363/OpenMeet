@@ -176,7 +176,7 @@ export function JoinMeetingForm({
 
       {!recallConfigured ? (
         <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2.5 text-xs text-warning-ink">
-          <span>Recall credentials required.</span>
+          <span>Connect Recall first.</span>
           <Button
             type="button"
             variant="ghost"
@@ -185,7 +185,7 @@ export function JoinMeetingForm({
             onClick={onOpenSettings}
           >
             <Settings2 data-icon="inline-start" />
-            Configure
+            Set up
           </Button>
         </div>
       ) : active ? (

@@ -1,0 +1,21 @@
+{
+  "about": "Captions from the first real voice conversation, on Zoom. Names removed.",
+  "captions": [
+    [10, "hello"], [16, "hello open mate"], [29, "hello"], [33, "can you answer any of my questions"], [36, "hello"], [38, "hello"],
+    [172, "open meet"], [176, "open meet"], [178, "hello"], [188, "open mate can you answer"], [204, "what can you do"],
+    [214, "hey open meet what can you do"], [231, "can you tell me the latest news about the nvidia ceo"], [257, "okay"],
+    [261, "can you give me a short summary of what have whatever we have discussed till now"]
+  ],
+  "exchanges": [
+    [16, "hello open mate", "Answer to: hello open mate", "played"],
+    [33, "can you answer any of my questions", "Answer to: can you answer any of my questions", "played"],
+    [172, "open meet", "Answer to: open meet", "played"],
+    [176, "open meet", "Answer to: open meet", "played"],
+    [178, "hello", "Answer to: hello", "played"],
+    [188, "can you answer", "Answer to: can you answer", "played"],
+    [204, "what can you do", "Answer to: what can you do", "played"],
+    [214, "what can you do", "Answer to: what can you do", "played"],
+    [231, "can you tell me the latest news about the nvidia ceo", "Answer to: can you tell me the latest news about the nvidia ceo", "played"],
+    [261, "can you give me a short summary of what have whatever we have discussed till now", "Answer to: can you give me a short summary of what have whatever we have discussed till now", "played"]
+  ]
+}

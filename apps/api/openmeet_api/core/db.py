@@ -32,6 +32,7 @@ class Postgres:
         files.append("003_meeting_questions.sql")
         if self.knowledge_enabled:
             files += ["004_knowledge_spoken_answers.sql", "005_embedding_model.sql"]
+        files += ["006_agents.sql", "007_operator_sessions.sql"]
         async with self.transaction() as conn:
             await conn.execute("SELECT pg_advisory_xact_lock(64300526)")
             await conn.execute("CREATE TABLE IF NOT EXISTS migrations (name text PRIMARY KEY)")

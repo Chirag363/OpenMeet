@@ -22,11 +22,20 @@ STOP = re.compile(
 )
 
 
+def words(name: str) -> list[str]:
+    """The words in a name as captions would write it: "OpenDual" may be heard as "open dual"."""
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name).replace("-", " ").replace("_", " ").split()
+
+
+def calls(utterance: Utterance, names: Sequence[str]) -> bool:
+    return _match(utterance.text, names) is not None
+
+
 def _match(text: str, names: Sequence[str]) -> re.Match[str] | None:
     """`names` starts with the bot's display name, followed by any others it answers to."""
     patterns = [
-        OPENMEET if "".join(name.split()).casefold() == "openmeet" else r"\s*".join(map(re.escape, name.split()))
-        for name in names if name.strip()
+        OPENMEET if "".join(name.split()).casefold() == "openmeet" else r"[\s-]*".join(map(re.escape, words(name)))
+        for name in names if words(name)
     ]
     return re.match(
         rf"^(?:(?:hey|hi|hello|okay|ok)[,.!\s]+)*(?:{'|'.join(patterns)})(?=$|[\s,:.!?–—-])[\s,:.!?–—-]*",

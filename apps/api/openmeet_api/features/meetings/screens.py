@@ -65,6 +65,7 @@ def page(session: Session, view: str) -> HTMLResponse:
 </header>
 <section id="exchange">
 <p id="question"></p>
+<p id="by"></p>
 <p id="answer">Say “{name},” then ask.</p>
 <ul id="sources"></ul>
 </section>

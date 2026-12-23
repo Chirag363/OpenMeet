@@ -1,22 +1,22 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Clock, Search } from "lucide-react";
 import { StatusPill } from "@/components/StatusPill";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { label, platform, terminal, type SessionItem } from "./types";
+import { meetingPage } from "./useSelectedMeeting";
 
 type HistoryFilter = "all" | "active" | "archived";
 
 export function MeetingHistory({
   sessions,
   selected,
-  onSelect,
 }: {
   sessions: SessionItem[];
   selected: string;
-  onSelect: (id: string) => void;
 }) {
   const [filter, setFilter] = useState<HistoryFilter>("all");
   const [query, setQuery] = useState("");
@@ -99,10 +99,10 @@ export function MeetingHistory({
             const isSelected = selected === item.id;
             return (
               <li key={item.id}>
-                <button
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => onSelect(item.id)}
+                <Link
+                  href={meetingPage(item.id)}
+                  scroll={false}
+                  aria-current={isSelected ? "page" : undefined}
                   className={cn(
                     "flex w-full flex-col gap-2 rounded-xl border p-3 text-left transition-all",
                     isSelected
@@ -127,7 +127,7 @@ export function MeetingHistory({
                       })}
                     </p>
                   )}
-                </button>
+                </Link>
               </li>
             );
           })}

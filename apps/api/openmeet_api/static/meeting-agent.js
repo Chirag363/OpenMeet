@@ -15,6 +15,7 @@ function show(state) {
   document.body.dataset.state = now;
   find("status-text").textContent = labels[now];
   find("question").textContent = state.question ? `“${state.question}”` : "";
+  find("by").textContent = camera && now === "listening" ? "" : state.by || "";
   find("answer").textContent = camera && now === "listening" ? hint : answer;
   find("answer").classList.toggle("long", answer.length > 150);
   find("sources").replaceChildren(...(state.sources || []).map((source) => {

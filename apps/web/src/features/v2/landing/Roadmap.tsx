@@ -28,7 +28,7 @@ const PHASES: { phase: string; title: string; body: string; status: Status }[] =
     phase: "Phase 1",
     title: "Core meeting skills",
     body: "Say “OpenMeet, stop” to cut it off, share a safe presentation screen, and trace every turn.",
-    status: "Planned",
+    status: "In progress",
   },
   {
     phase: "Phase 2",
@@ -39,14 +39,14 @@ const PHASES: { phase: string; title: string; body: string; status: Status }[] =
   {
     phase: "Phase 3",
     title: "The agent gateway",
-    body: "MCP, REST, and live events. Many agents share one bot, take turns through a speech queue, and say who they speak for.",
-    status: "Planned",
+    body: "MCP and live events. Many agents share one bot, take turns through a speech queue, and say who they speak for.",
+    status: "In progress",
   },
   {
     phase: "Phase 4",
     title: "Guided setup and SDKs",
     body: "A setup wizard for standalone or agent mode, more model providers, and Python and TypeScript clients.",
-    status: "Planned",
+    status: "In progress",
   },
   {
     phase: "Phase 5",

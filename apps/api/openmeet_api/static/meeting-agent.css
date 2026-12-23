@@ -73,6 +73,7 @@ ul {
 audio,
 body:not([data-view="stage"]) #captions,
 #question:empty,
+#by:empty,
 #sources:empty {
   display: none;
 }
@@ -217,6 +218,12 @@ body:not([data-view="stage"]) #captions,
 
 [data-view="camera"] #question {
   margin-bottom: calc(var(--unit) * 1.2);
+}
+
+#by {
+  margin-bottom: calc(var(--unit) * 0.8);
+  font-size: calc(var(--unit) * 2.2);
+  font-weight: 600;
 }
 
 [data-view="camera"][data-state="listening"] #answer {

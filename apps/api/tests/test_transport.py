@@ -14,9 +14,9 @@ from fastapi.testclient import TestClient
 from openmeet_api.core.config import TransportSettings
 from openmeet_api.features.agent import speech
 from openmeet_api.core.ai import Endpoint
-from openmeet_api.features.agent.answer import answer_graph, build_answer_graph
+from openmeet_api.features.agent.answer import write_answer
 from openmeet_api.features.agent.speech import to_wav
-from openmeet_api.features.meetings.replies import LiveReplies
+from openmeet_api.harness import Reply
 from openmeet_api.main import create_app
 from openmeet_api.transports.base import BotSpec, Platform, TransportError, Utterance
 from openmeet_api.transports.recall.client import RecallTransport
@@ -175,15 +175,21 @@ def test_meeting_flow_from_admission_to_playback_and_leave():
 
 
 def test_stop_cancels_audio_and_the_shared_screen_is_read_only():
-    async def answer(ai, evidence):
-        return "The release is Friday. [S9]"
+    class Agent:
+        id = "fake"
 
-    async def speak(ai, text):
+        def available(self):
+            return True
+
+        async def answer(self, question):
+            return Reply("The release is Friday. [S9]")
+
+    async def speak(text):
         return to_wav(b"\0\0" * 16)
 
     provider, session_id = FakeTransport(), uuid4()
     path = f"/transport/sessions/{session_id}"
-    app = create_app(replace(SETTINGS, ai_keys={"openai": "key"}), provider, replies=LiveReplies(answer, speak))
+    app = create_app(SETTINGS, provider, agent=Agent(), speak=speak)
 
     def say(client, delivery, text, at):
         event = transcript(session_id, provider.id, "Sam", text, at)
@@ -327,27 +333,24 @@ def test_provider_keys_are_encrypted_and_survive_restart(tmp_path):
         assert client.get("/transport/settings", headers=OPERATOR).json() == saved.json()
 
 
-def test_addressed_question_runs_graph_and_sends_spoken_answer():
+def test_addressed_question_runs_graph_and_sends_spoken_answer(monkeypatch):
     provider = FakeTransport()
     session_id = uuid4()
     path = f"/transport/sessions/{session_id}"
     calls = []
 
-    async def ask(system, context):
+    async def complete(client, endpoint, system, context, **options):
+        assert endpoint.key == "operator-model-key"
         calls.append((system, json.loads(context)))
         return "The release is Friday."
 
-    graph = build_answer_graph(ask)
-
-    async def answer(key, evidence):
-        assert key.chat.key == "operator-model-key"
-        return (await graph.ainvoke(evidence))["answer"]
-
-    async def speak(key, text):
-        assert key.speech.key == "operator-model-key" and text == "The release is Friday."
+    async def synthesize(client, endpoint, text):
+        assert endpoint.key == "operator-model-key" and text == "The release is Friday."
         return to_wav(b"\0\0" * 16)
 
-    app = create_app(replace(SETTINGS, ai_keys={"openai": "operator-model-key"}), provider, replies=LiveReplies(answer, speak))
+    monkeypatch.setattr("openmeet_api.features.agent.answer.complete", complete)
+    monkeypatch.setattr("openmeet_api.main.synthesize", synthesize)
+    app = create_app(replace(SETTINGS, ai_keys={"openai": "operator-model-key"}), provider)
     with TestClient(app) as client:
         assert client.put(path, json=MEET, headers=OPERATOR).status_code == 202
         joined = lifecycle("in_call_recording", session_id, provider.id, 3)
@@ -418,15 +421,14 @@ def test_openai_model_adapter_sends_grounded_prompt():
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(complete)) as client:
-            graph = answer_graph(client, Endpoint(
-                "openai", "gpt-5.4-mini", "workspace-test-key", "https://api.openai.com/v1"))
-            return await graph.ainvoke({
+            return await write_answer(client, Endpoint(
+                "openai", "gpt-5.4-mini", "workspace-test-key", "https://api.openai.com/v1"), {
                 "question": "When is the release?",
                 "transcript": [Utterance(3, "Sam", "Release Friday.", 1.0, 2.0)],
                 "previous_answer": None,
             })
 
-    assert asyncio.run(run())["answer"] == "The release is Friday."
+    assert asyncio.run(run()) == "The release is Friday."
 
 
 def test_recall_recovers_uncertain_join_using_session_metadata():

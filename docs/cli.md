@@ -2,6 +2,23 @@
 
 Run [`./bin/openmeet`](../bin/openmeet) from the repository root with Python 3 installed. The CLI uses the operator API directly. A dashboard session, Python package install, and an OpenAI or Recall key on the CLI machine are unnecessary. The API must be running and configured with provider credentials. [Deployment and configuration](operations.md)
 
+## Set up
+
+```sh
+./bin/openmeet setup
+```
+
+Creates `.env` with new secrets, makes the server reachable for Recall, and starts OpenMeet with Docker. It keeps every value already in `.env`, so it is safe to run again, and running it again refreshes a temporary address.
+
+| Option | Behavior |
+| --- | --- |
+| `--tunnel` | Free temporary address from Cloudflare. It changes when the tunnel restarts. |
+| `--domain meet.example.com` | Your own domain, with an automatic HTTPS certificate. Needs ports 80 and 443. [VPS guide](vps.md) |
+| `--public-url https://…` | An address you already forward to port 8000. |
+| `--no-start` | Only write `.env`. |
+
+Without an option it asks.
+
 ## Join, inspect, and leave
 
 ```sh
@@ -18,7 +35,7 @@ Run [`./bin/openmeet`](../bin/openmeet) from the repository root with Python 3 i
 
 The CLI defaults to `http://127.0.0.1:8000`. Set `OPENMEET_API_URL` or pass `--api-url` before the command to target a different API origin. HTTPS is required for remote origins. Use a private network or forward the API port over SSH. The public callback origin serves provider routes and is separate from the operator API origin.
 
-If `OPENMEET_ADMIN_TOKEN` is unset and stdin is a terminal, the CLI prompts for the token without echoing it. Use the operator token from the API's configuration. The CLI reads the shell environment. Pass the token through that environment for unattended commands.
+The CLI reads the operator token from `OPENMEET_ADMIN_TOKEN` in the shell environment. For an API on this machine it falls back to the `.env` beside it. Otherwise it prompts without echoing. Pass the token through that environment for unattended commands.
 
 ## Automation
 

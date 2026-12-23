@@ -4,12 +4,12 @@
 
 :root {
   color-scheme: dark;
-  --bg: #060709;
-  --card: #0d0f14;
-  --ink: #fbfbfe;
-  --muted: #9498a6;
-  --mint: #13ef95;
-  --cyan: #149afb;
+  --bg: #0d0f2e;
+  --card: #191c4a;
+  --ink: #f2f2ed;
+  --muted: #a3a3b8;
+  --accent: #a9adff;
+  --signal: #5b63ff;
   --border: rgba(255, 255, 255, 0.09);
 }
 
@@ -37,8 +37,8 @@ body {
   inset: 0;
   pointer-events: none;
   background:
-    radial-gradient(60% 55% at 50% 45%, rgba(19, 239, 149, 0.14) 0%, rgba(20, 154, 251, 0.08) 42%, transparent 72%),
-    radial-gradient(40% 35% at 80% 20%, rgba(20, 154, 251, 0.12) 0%, transparent 70%);
+    radial-gradient(60% 55% at 50% 45%, rgba(91, 99, 255, 0.14) 0%, rgba(124, 130, 255, 0.08) 42%, transparent 72%),
+    radial-gradient(40% 35% at 80% 20%, rgba(124, 130, 255, 0.12) 0%, transparent 70%);
   transition: opacity 0.35s ease;
 }
 
@@ -65,7 +65,7 @@ body {
   gap: clamp(12px, 2.4vh, 24px);
   padding: clamp(20px, 5vh, 52px) clamp(18px, 5vw, 56px);
   border-radius: clamp(18px, 3vw, 28px);
-  background: linear-gradient(180deg, rgba(19, 23, 32, 0.78) 0%, rgba(13, 15, 20, 0.92) 100%);
+  background: linear-gradient(180deg, rgba(32, 36, 88, 0.72) 0%, rgba(16, 18, 52, 0.9) 100%);
   border: 1px solid var(--border);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.07),
@@ -74,10 +74,10 @@ body {
 }
 
 body[data-state="speaking"] .stage {
-  border-color: rgba(19, 239, 149, 0.42);
+  border-color: rgba(91, 99, 255, 0.42);
   box-shadow:
-    inset 0 1px 0 rgba(19, 239, 149, 0.2),
-    0 0 84px -20px rgba(19, 239, 149, 0.38),
+    inset 0 1px 0 rgba(91, 99, 255, 0.2),
+    0 0 84px -20px rgba(91, 99, 255, 0.38),
     0 32px 80px -28px rgba(0, 0, 0, 0.9);
 }
 
@@ -88,8 +88,8 @@ body[data-state="speaking"] .stage {
   height: clamp(44px, 8vh, 68px);
   border-radius: clamp(12px, 2vh, 18px);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  background: #0a0d13;
-  box-shadow: 0 0 36px -10px rgba(19, 239, 149, 0.55);
+  background: #12142f;
+  box-shadow: 0 0 36px -10px rgba(91, 99, 255, 0.55);
 }
 
 .mark svg {
@@ -127,9 +127,9 @@ h1 {
   gap: 8px;
   padding: 6px 14px;
   border-radius: 999px;
-  border: 1px solid rgba(19, 239, 149, 0.28);
-  background: rgba(19, 239, 149, 0.09);
-  color: var(--mint);
+  border: 1px solid rgba(91, 99, 255, 0.28);
+  background: rgba(91, 99, 255, 0.09);
+  color: var(--accent);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: clamp(0.7rem, 1.8vw, 0.8rem);
   font-weight: 600;
@@ -139,9 +139,9 @@ h1 {
 }
 
 body[data-state="speaking"] .status-pill {
-  border-color: rgba(20, 154, 251, 0.45);
-  background: rgba(20, 154, 251, 0.14);
-  color: #7cd0ff;
+  border-color: rgba(124, 130, 255, 0.45);
+  background: rgba(124, 130, 255, 0.14);
+  color: #dcddff;
 }
 
 body[data-state="ended"] .status-pill {
@@ -176,7 +176,7 @@ body[data-state="ended"] .dot {
   width: clamp(3px, 0.7vw, 5px);
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(180deg, var(--mint) 0%, var(--cyan) 100%);
+  background: linear-gradient(180deg, var(--accent) 0%, var(--signal) 100%);
   transform-origin: center;
   transform: scaleY(0.18);
   opacity: 0.45;

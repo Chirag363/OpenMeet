@@ -53,7 +53,7 @@ sequenceDiagram
 
 ## Quick Start
 
-You need Docker with Compose, Python 3 to generate secrets, a Recall.ai workspace, an OpenAI API key, and a public HTTPS origin for Recall callbacks.
+You need Docker with Compose, Python 3 to generate secrets, a Recall.ai workspace, an API key for an AI provider (OpenAI or Google Gemini cover everything), and a public HTTPS origin for Recall callbacks.
 
 ### Option 1: Docker Compose (Recommended for Self-Hosting)
 
@@ -88,7 +88,7 @@ Run only PostgreSQL + `pgvector` in Docker via [`infra/compose.dev.yaml`](infra/
 | --- | --- |
 | **Meetings** | Join or leave, monitor bot state, recover uncertain joins, read recent transcript and cited answers, download the full transcript, and review or delete archived summaries. |
 | **Knowledge bases** | Upload PDF, Markdown, or UTF-8 text (up to 5 MB) and watch indexing. Bases remain private for meetings until you select **Allow spoken answers**. |
-| **Settings** | Store encrypted Recall and OpenAI keys on the server and verify provider and model availability. |
+| **Settings** | Store encrypted Recall and AI provider keys on the server and verify provider and model availability. |
 | **CLI** | Join, inspect/recover status, and leave from a terminal or script via [`./bin/openmeet`](bin/openmeet). |
 
 ```sh

@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -10,10 +11,11 @@ from fastapi.responses import JSONResponse
 from langsmith import tracing_context
 from psycopg import Error as DatabaseError
 
+from openmeet_api.core.ai import AI
 from openmeet_api.core.config import TransportSettings
 from openmeet_api.core.credentials import CredentialStore
 from openmeet_api.core.db import Postgres
-from openmeet_api.features.agent.answer import AnswerInput, openai_answer_graph
+from openmeet_api.features.agent.answer import AnswerInput, answer_graph
 from openmeet_api.features.agent.speech import synthesize
 from openmeet_api.features.knowledge.embeddings import embed
 from openmeet_api.features.knowledge.routes import router as knowledge_router
@@ -30,22 +32,28 @@ logger = logging.getLogger(__name__)
 
 
 async def reconcile_meetings(probe, replies, keys):
+    """Ask the provider for the bot's status, so a missed or unconfigured lifecycle webhook cannot strand a call."""
     delay = 5
+    checked = 0.0
     while True:
         await asyncio.sleep(delay)
+        delay = 5
         session = next((item for item in probe.sessions.values() if not item.status.terminal), None)
-        if session is None or session.status not in (Status.JOIN_UNCONFIRMED, Status.STOPPING):
-            if session is not None and session.status == Status.LISTENING:
-                replies.update(session, keys.openai_key)
-            delay = 5
+        if session is None or session.status == Status.STARTING:
             continue
+        listening = session.status == Status.LISTENING
+        if listening:
+            replies.update(session, keys.ai)
+            if time.monotonic() - checked < 30:
+                continue
+        checked = time.monotonic()
         try:
             updated = await probe.recover(session)
             if updated:
-                replies.update(updated, keys.openai_key)
+                replies.update(updated, keys.ai)
         except (TransportError, DatabaseError) as error:
             logger.warning("Meeting reconciliation failed (%s)", type(error).__name__)
-        delay = min(delay * 2, 60) if session.status in (Status.JOIN_UNCONFIRMED, Status.STOPPING) else 5
+            delay = 5 if listening else 15
 
 
 def create_app(
@@ -79,22 +87,22 @@ def create_app(
                 app.state.probe = TransportProbe(provider, settings_for_app.public_url, meeting_store)
                 await app.state.probe.restore()
             app.state.transport_override = transport
-            app.state.chat_model = os.getenv("OPENMEET_CHAT_MODEL") or "gpt-5.4-mini"
-            app.state.speech_model = os.getenv("OPENMEET_SPEECH_MODEL") or "gpt-realtime-2.1-mini"
 
-            async def answer(key: str, evidence: AnswerInput) -> str:
-                graph = openai_answer_graph(client, key, app.state.chat_model)
+            async def answer(ai: AI, evidence: AnswerInput) -> str:
+                graph = answer_graph(client, ai.chat)
                 with tracing_context(enabled=False):
                     return (await graph.ainvoke(evidence))["answer"]
 
-            async def speak(key: str, text: str) -> bytes:
-                return await synthesize(key, app.state.speech_model, text)
+            async def speak(ai: AI, text: str) -> bytes:
+                if ai.speech is None:
+                    raise ValueError("No voice provider is configured")
+                return await synthesize(client, ai.speech, text)
 
-            async def retrieve(key, knowledge_id, question):
-                if not await knowledge.ready(knowledge_id, for_speech=True):
+            async def retrieve(ai: AI, knowledge_id, question):
+                if ai.embedding is None or not await knowledge.ready(knowledge_id, for_speech=True):
                     return []
-                vector, = await embed(client, key, [question[:2000]])
-                return await knowledge.search(knowledge_id, vector)
+                vector, = await embed(client, ai.embedding, [question[:2000]], query=True)
+                return await knowledge.search(knowledge_id, vector, ai.embedding.model)
 
             app.state.replies = replies or LiveReplies(
                 answer, speak,
@@ -105,7 +113,7 @@ def create_app(
             reconciliation = None
             if app.state.probe is not None:
                 for session in app.state.probe.sessions.values():
-                    app.state.replies.update(session, keys.openai_key)
+                    app.state.replies.update(session, keys.ai)
                 reconciliation = asyncio.create_task(reconcile_meetings(app.state.probe, app.state.replies, keys))
             try:
                 yield

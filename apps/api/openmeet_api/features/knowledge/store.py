@@ -114,26 +114,26 @@ class KnowledgeStore:
                    WHERE id = %s AND contents IS NOT NULL""", (document_id,),
             )).fetchone()
 
-    async def finish_index(self, job, chunks):
+    async def finish_index(self, job, chunks, model: str):
         async with self.db.transaction() as conn:
             if not await finish(conn, job):
                 return
             document_id = job["target_id"]
             async with conn.cursor() as cursor:
                 await cursor.executemany(
-                    """INSERT INTO document_chunks (document_id, position, page, text, embedding)
-                       VALUES (%s, %s, %s, %s, %s::vector)""",
-                    [(document_id, pos, page, text, json.dumps(values))
+                    """INSERT INTO document_chunks (document_id, position, page, text, embedding, embedding_model)
+                       VALUES (%s, %s, %s, %s, %s::vector, %s)""",
+                    [(document_id, pos, page, text, json.dumps(values), model)
                      for pos, (page, text, values) in enumerate(chunks)],
                 )
             await conn.execute("UPDATE documents SET contents = NULL WHERE id = %s", (document_id,))
 
-    async def search(self, knowledge_id: UUID, vector: list[float]):
+    async def search(self, knowledge_id: UUID, vector: list[float], model: str):
         async with self.db.transaction() as conn:
             return await (await conn.execute(
                 """SELECT * FROM (
                      SELECT d.filename, c.page, c.text, 1 - (c.embedding <=> %s::vector) AS similarity
                      FROM document_chunks c JOIN documents d ON d.id = c.document_id
-                     WHERE d.knowledge_id = %s ORDER BY similarity DESC LIMIT 5
-                   ) top WHERE similarity >= 0.30""", (json.dumps(vector), knowledge_id),
+                     WHERE d.knowledge_id = %s AND c.embedding_model = %s ORDER BY similarity DESC LIMIT 5
+                   ) top WHERE similarity >= 0.30""", (json.dumps(vector), knowledge_id, model),
             )).fetchall()

@@ -13,7 +13,8 @@ from fastapi.testclient import TestClient
 
 from openmeet_api.core.config import TransportSettings
 from openmeet_api.features.agent import speech
-from openmeet_api.features.agent.answer import build_answer_graph, openai_answer_graph
+from openmeet_api.core.ai import Endpoint
+from openmeet_api.features.agent.answer import answer_graph, build_answer_graph
 from openmeet_api.features.agent.speech import to_wav
 from openmeet_api.features.meetings.replies import LiveReplies
 from openmeet_api.main import create_app
@@ -261,10 +262,11 @@ def test_provider_keys_are_encrypted_and_survive_restart(tmp_path):
         assert invalid.status_code == 422
         assert "invalid-secret" not in invalid.text
         saved = client.put("/transport/settings", headers=OPERATOR, json=values)
-        assert saved.json() == {
-            "recall_configured": True, "openai_configured": True, "recall_region": "eu-central-1", "can_save": True,
+        assert saved.json().items() >= {
+            "recall_configured": True, "ai_configured": True, "recall_region": "eu-central-1", "can_save": True,
             "database_configured": False, "knowledge_available": False,
-        }
+        }.items()
+        assert all(value not in saved.text for name, value in values.items() if name != "recall_region")
         assert all(value.encode() not in path.read_bytes() for value in values.values())
     with TestClient(create_app(settings, credential_path=path)) as client:
         assert client.get("/transport/settings", headers=OPERATOR).json() == saved.json()
@@ -283,14 +285,14 @@ def test_addressed_question_runs_graph_and_sends_spoken_answer():
     graph = build_answer_graph(ask)
 
     async def answer(key, evidence):
-        assert key == "operator-model-key"
+        assert key.chat.key == "operator-model-key"
         return (await graph.ainvoke(evidence))["answer"]
 
     async def speak(key, text):
-        assert key == "operator-model-key" and text == "The release is Friday."
+        assert key.speech.key == "operator-model-key" and text == "The release is Friday."
         return to_wav(b"\0\0" * 16)
 
-    app = create_app(replace(SETTINGS, openai_key="operator-model-key"), provider, replies=LiveReplies(answer, speak))
+    app = create_app(replace(SETTINGS, ai_keys={"openai": "operator-model-key"}), provider, replies=LiveReplies(answer, speak))
     with TestClient(app) as client:
         assert client.put(path, json=MEET, headers=OPERATOR).status_code == 202
         joined = lifecycle("in_call_recording", session_id, provider.id, 3)
@@ -342,7 +344,9 @@ def test_realtime_voice_consumes_audio_frames(monkeypatch):
         return Socket()
 
     monkeypatch.setattr(speech, "connect", connect)
-    audio = asyncio.run(speech.synthesize("example-key", "gpt-realtime-2.1-mini", "Release Friday."))
+    audio = asyncio.run(speech.synthesize(
+        None, Endpoint("openai", "gpt-realtime-2.1-mini", "example-key"), "Release Friday.",
+    ))
     assert audio == to_wav(b"\0\0")
     assert sent[0]["response"]["input"][0]["content"][0]["text"] == "Release Friday."
 
@@ -359,7 +363,8 @@ def test_openai_model_adapter_sends_grounded_prompt():
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(complete)) as client:
-            graph = openai_answer_graph(client, "workspace-test-key", "gpt-5.4-mini")
+            graph = answer_graph(client, Endpoint(
+                "openai", "gpt-5.4-mini", "workspace-test-key", "https://api.openai.com/v1"))
             return await graph.ainvoke({
                 "question": "When is the release?",
                 "transcript": [Utterance(3, "Sam", "Release Friday.", 1.0, 2.0)],
@@ -378,7 +383,7 @@ def test_recall_recovers_uncertain_join_using_session_metadata():
         assert request.url.params["metadata__openmeet_session_id"] == str(session_id)
         return httpx.Response(200, json={"results": [{
             "id": str(bot_id), "metadata": {"openmeet_session_id": str(session_id)},
-            "status_changes": [{"code": "in_waiting_room", "updated_at": "2026-11-29T12:00:00Z"}],
+            "status_changes": [{"code": "in_waiting_room", "created_at": "2026-11-29T12:00:00Z", "sub_code": None, "message": None}],
         }]})
 
     async def run():

@@ -91,9 +91,11 @@ class RecallTransport:
                 kind = f"bot.{state['code']}"
                 if kind not in BOT_STATUSES:
                     continue
-                delivery = hashlib.sha256(f"{record['id']}:{kind}:{state['updated_at']}".encode()).hexdigest()
+                # The bot record stamps each status with created_at; webhooks call the same field updated_at.
+                stamp = state.get("updated_at") or state["created_at"]
+                delivery = hashlib.sha256(f"{record['id']}:{kind}:{stamp}".encode()).hexdigest()
                 return parse_event(
-                    {"event": kind, "data": {"data": state, "bot": {
+                    {"event": kind, "data": {"data": {**state, "updated_at": stamp}, "bot": {
                         "id": record["id"], "metadata": {"openmeet_session_id": str(session_id)},
                     }}}, f"recovery-{delivery}", lifecycle=True,
                 )

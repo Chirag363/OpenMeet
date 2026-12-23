@@ -570,7 +570,7 @@ export function Knowledge({
                   </Button>
                   {!canIndex && (
                     <p className="text-xs text-ink-3">
-                      Configure OpenAI in Settings to index documents.
+                      Add an OpenAI or Gemini key in Settings to index documents.
                     </p>
                   )}
                 </div>

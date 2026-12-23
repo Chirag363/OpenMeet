@@ -28,14 +28,16 @@ async def process(db, client, job):
     path = Path(os.getenv("OPENMEET_CREDENTIALS_FILE", "../../.openmeet/provider-keys.bin"))
     try:
         settings = TransportSettings.from_env()
-        key = CredentialStore(settings, path).openai_key if settings else ""
+        keys = CredentialStore(settings, path) if settings else None
+        ai = keys.ai if keys else None
+        endpoint = (ai.chat if ai else None) if job["kind"] == "summary" else (keys.embedding if keys else None)
     except (OSError, ValueError):
         async with db.transaction() as conn:
             await finish(conn, job, "OpenMeet could not read its provider settings.", retryable=False)
         return
-    if not key:
+    if endpoint is None:
         async with db.transaction() as conn:
-            await finish(conn, job, "Set up the OpenAI key and retry.", retryable=False)
+            await finish(conn, job, "Set up an AI provider in Settings and retry.", retryable=False)
         return
 
     try:
@@ -46,8 +48,7 @@ async def process(db, client, job):
                     async with db.transaction() as conn:
                         await finish(conn, job, "No transcript is available.", retryable=False)
                     return
-                model = os.getenv("OPENMEET_CHAT_MODEL") or "gpt-5.4-mini"
-                summary = await summarize(client, key, model, records)
+                summary = await summarize(client, endpoint, records)
                 async with db.transaction() as conn:
                     await conn.execute("SELECT id FROM meetings WHERE id = %s FOR UPDATE", (job["target_id"],))
                     if await finish(conn, job):
@@ -68,9 +69,9 @@ async def process(db, client, job):
                 indexed = []
                 for offset in range(0, len(pieces), 32):
                     batch = pieces[offset:offset + 32]
-                    vectors = await embed(client, key, [text for _, text in batch])
+                    vectors = await embed(client, endpoint, [text for _, text in batch])
                     indexed.extend((page, text, vector) for (page, text), vector in zip(batch, vectors, strict=True))
-                await store.finish_index(job, indexed)
+                await store.finish_index(job, indexed, endpoint.model)
             else:
                 async with db.transaction() as conn:
                     await finish(conn, job, "Document indexing is disabled.", retryable=False)

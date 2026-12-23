@@ -122,6 +122,12 @@ class MeetingStore:
                      utterance.start_seconds, utterance.end_seconds),
                 )
                 if question:
+                    if question[1] == "pending":
+                        # Only a greeting can still be pending here, and this question replaces it.
+                        await conn.execute(
+                            "UPDATE meeting_questions SET state = 'interrupted' WHERE meeting_id = %s AND state = 'pending'",
+                            (session.id,),
+                        )
                     await conn.execute(
                         """INSERT INTO meeting_questions (meeting_id, delivery_id, question, state, received_at)
                            VALUES (%s, %s, %s, %s, %s)""",

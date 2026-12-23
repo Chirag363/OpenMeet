@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
-from openmeet_api.features.meetings.conversation import addressed_question
+from openmeet_api.features.meetings.conversation import addressed_question, only_named
 from openmeet_api.transports.base import BotSpec, MeetingEvent, MeetingTransport, Platform, Status, StatusChange
 from openmeet_api.transports.base import TransportError, Utterance
 
@@ -58,6 +58,8 @@ class Session:
     latest_question_start: float = -1
     question_delivery_id: str | None = None
     question_received_at: datetime | None = None
+    greeting_id: str | None = None  # The pending question is only the bot's name. A real question replaces it.
+    talking_with: tuple[int, float] | None = None
     skipped_question: str | None = None
     attempted_question_id: str | None = None
     answer_question: str | None = None
@@ -104,13 +106,13 @@ class Session:
         if self.status.terminal or self.leave_requested or utterance.start_seconds < self.latest_question_start:
             return None
         previous = self.utterances[-1] if self.utterances else None
-        question = addressed_question(utterance, self.name, previous)
+        question = addressed_question(utterance, self.name, previous, self.talking_with)
         if question is None:
-            return None
-        if self.clip:
-            self.clip.expire()
-        busy = (self.question_delivery_id or self.answer_status == "preparing_audio"
-                or (self.clip and self.clip.status in ("queued", "delivered")))
+            if not only_named(utterance, self.name) or self.question_delivery_id:
+                return None
+            question = utterance.text.strip()
+        # A question asked while the last answer is still being spoken waits its turn. See LiveReplies.update.
+        busy = self.question_delivery_id is not None and self.question_delivery_id != self.greeting_id
         return question, "skipped_busy" if busy else "pending"
 
     def apply(self, event: MeetingEvent, received_at: datetime, question: tuple[str, str] | None) -> None:
@@ -120,12 +122,14 @@ class Session:
             self.utterances.append(change)
             if question:
                 text, state = question
+                self.talking_with = (change.speaker_id, change.start_seconds)
                 if state == "skipped_busy":
                     self.skipped_question = text
                 else:
                     self.latest_question = text
                     self.latest_question_start = change.start_seconds
                     self.question_delivery_id = event.delivery_id
+                    self.greeting_id = event.delivery_id if only_named(change, self.name) else None
                     self.question_received_at = received_at
                     self.answer_status = "pending"
         else:

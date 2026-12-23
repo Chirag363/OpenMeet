@@ -116,7 +116,7 @@ async function handle(request: NextRequest, context: Context) {
       return loggedOut;
     }
 
-    if (!["settings", "settings/check", "sessions"].includes(path) && !sessionPath.test(path) && !knowledgePath.test(path)) {
+    if (!["settings", "settings/check", "settings/test", "sessions"].includes(path) && !sessionPath.test(path) && !knowledgePath.test(path)) {
       return response({ detail: "Unknown dashboard endpoint" }, 404);
     }
     const token = request.cookies.get(cookieName)?.value;
@@ -124,7 +124,7 @@ async function handle(request: NextRequest, context: Context) {
     const uploading = method === "POST" && uploadPath.test(path);
     const filename = uploading ? request.headers.get("openmeet-filename") : null;
     if (uploading && !filename) return response({ detail: "Select a file to upload" }, 422);
-    const hasBody = method === "PUT" || path === "knowledge" && method === "POST" || uploading;
+    const hasBody = method === "PUT" || ["knowledge", "settings/test"].includes(path) && method === "POST" || uploading;
     const bytes = hasBody ? await limitedBody(request, uploading ? 5 * 1024 * 1024 : 8192) : undefined;
     if (bytes === null) return response({ detail: "Request is too large" }, 413);
     const result = await requestBackend(

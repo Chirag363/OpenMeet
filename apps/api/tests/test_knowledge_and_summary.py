@@ -1,18 +1,20 @@
 import asyncio
 import json
+from datetime import datetime, timezone
 from uuid import uuid4
 
 import httpx
 import pytest
 
 from openmeet_api.features.knowledge.content import DocumentError, extract_chunks
+from openmeet_api.core.ai import Endpoint
 from openmeet_api.features.knowledge.embeddings import embed
 from openmeet_api.features.knowledge.pdf import extract_pdf_chunks
 from openmeet_api.features.meetings.conversation import addressed_question
 from openmeet_api.features.meetings.replies import LiveReplies
 from openmeet_api.features.meetings.session import Session
 from openmeet_api.features.meetings.summary import summarize
-from openmeet_api.transports.base import Platform, Status, Utterance
+from openmeet_api.transports.base import MeetingEvent, Platform, Status, Utterance
 
 
 def test_ingestion_splits_and_validates_text():
@@ -33,6 +35,48 @@ def test_wake_name_and_question_can_arrive_in_separate_utterances():
     assert addressed_question(interloper, "OpenMeet", wake) is None
 
 
+@pytest.mark.parametrize("text", ["Hello OpenMeet, can you hear me?", "open meat can you hear me?", "Hi, open meet. Can you hear me?",
+                                  "hello open mate can you hear me?", "hello hello openmeet can you hear me?"])
+def test_wake_name_survives_greetings_and_caption_mistakes(text):
+    assert addressed_question(Utterance(1, "Sam", text, 1.0, 2.0), "OpenMeet").lower() == "can you hear me?"
+
+
+@pytest.mark.parametrize("text", ["open meetings are fun", "open the door", "we should open meet today", "open mic night"])
+def test_similar_words_do_not_wake_the_bot(text):
+    assert addressed_question(Utterance(1, "Sam", text, 1.0, 2.0), "OpenMeet") is None
+
+
+def test_follow_up_needs_the_same_speaker_a_question_and_a_recent_turn():
+    def ask(text, speaker=1, at=20.0):
+        return addressed_question(Utterance(speaker, "Sam", text, at, at + 1), "OpenMeet", None, (1, 5.0))
+
+    assert ask("can you answer any of my questions") == "can you answer any of my questions"
+    assert ask("I think Friday works") is None
+    assert ask("what about Friday", speaker=2) is None
+    assert ask("what about Friday", at=60.0) is None
+
+
+def test_the_call_that_got_no_reply():
+    """Captions from a real call: the bot was greeted, then asked a question without its name."""
+    session = Session(id=uuid4(), platform=Platform.ZOOM, name="OpenMeet", url_digest=b"", status=Status.LISTENING)
+    now = datetime.now(timezone.utc)
+
+    def hear(delivery, text, at):
+        utterance = Utterance(1, "Chirag", text, at, None)
+        found = session.detect_question(utterance)
+        session.apply(MeetingEvent(delivery, uuid4(), session.id, utterance), now, found)
+        return found
+
+    assert hear("1", "hello", 10.5) is None
+    assert hear("2", "hello open mate", 16.3) == ("hello open mate", "pending")
+    assert session.greeting_id == "2"
+    assert hear("3", "hello", 29.7) is None
+    # The question replaces an unanswered greeting instead of being skipped as busy.
+    assert hear("4", "can you answer any of my questions", 33.5) == ("can you answer any of my questions", "pending")
+    assert session.greeting_id is None and session.question_delivery_id == "4"
+    assert hear("5", "what is the date", 36.0)[1] == "skipped_busy"
+
+
 def test_embedding_preserves_provider_index_order():
     def provider(request):
         data = json.loads(request.content)
@@ -45,7 +89,7 @@ def test_embedding_preserves_provider_index_order():
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(provider)) as client:
-            return await embed(client, "example-key", ["first", "second"])
+            return await embed(client, Endpoint("openai", "text-embedding-3-small", "example-key", "https://api.openai.com/v1"), ["first", "second"])
 
     vectors = asyncio.run(run())
     assert [vector[0] for vector in vectors] == [0.1, 0.2]
@@ -65,7 +109,7 @@ def test_summary_keeps_unspecified_action_owners_and_dates_empty():
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(provider)) as client:
-            return await summarize(client, "example-key", "gpt-5.4-mini", [{"speaker": "Sam", "text": "Ship Friday."}])
+            return await summarize(client, Endpoint("openai", "gpt-5.4-mini", "example-key", "https://api.openai.com/v1"), [{"speaker": "Sam", "text": "Ship Friday."}])
 
     assert asyncio.run(run()).model_dump() == summary
 

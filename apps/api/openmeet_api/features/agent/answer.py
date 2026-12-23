@@ -3,9 +3,9 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import NotRequired, TypedDict
 
 import httpx
-from langchain_core.prompts import ChatPromptTemplate
 from langgraph.graph import END, START, StateGraph
 
+from openmeet_api.core.ai import Endpoint, complete
 from openmeet_api.transports.base import Utterance
 
 
@@ -26,6 +26,8 @@ AskModel = Callable[[str, str], Awaitable[str]]
 SYSTEM_PROMPT = (
     "You are OpenMeet, an AI assistant participating in a live meeting. "
     "Answer the question addressed to you in at most three short spoken sentences. "
+    "If they only greet you or say your name, greet them back and ask how you can help. "
+    "Live captions may misspell your name, for example as open mate. Never mention that. "
     "Use the supplied transcript as evidence for claims about this meeting. If the transcript "
     "does not establish the answer to a meeting-specific question, say what is missing. "
     "Require supplied sources for claims about a document or internal policy. "
@@ -64,25 +66,9 @@ def build_answer_graph(ask_model: AskModel):
     return graph.compile()
 
 
-def openai_answer_graph(client: httpx.AsyncClient, api_key: str, model: str):
-    prompt = ChatPromptTemplate.from_messages([("system", "{instructions}"), ("human", "{evidence}")])
-
+def answer_graph(client: httpx.AsyncClient, endpoint: Endpoint):
     async def ask(system: str, context: str) -> str:
-        instruction, evidence = prompt.format_messages(instructions=system, evidence=context)
-        response = await client.post(
-            "https://api.openai.com/v1/chat/completions",
-            headers={"Authorization": f"Bearer {api_key}"},
-            json={
-                "model": model,
-                "messages": [
-                    {"role": "system", "content": instruction.content},
-                    {"role": "user", "content": evidence.content},
-                ],
-                "max_completion_tokens": 500,
-            },
-            timeout=15,
-        )
-        response.raise_for_status()
-        return response.json()["choices"][0]["message"]["content"] or ""
+        # Reasoning tokens count against the limit. The prompt keeps the spoken answer itself short.
+        return await complete(client, endpoint, system, context, max_tokens=2000, timeout=20)
 
     return build_answer_graph(ask)

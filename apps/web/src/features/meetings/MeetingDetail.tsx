@@ -210,11 +210,11 @@ export function MeetingDetail({
 
         <div className="mt-7 grid w-full max-w-md grid-cols-1 gap-2.5 text-left sm:grid-cols-3">
           <ReadinessChip label="Recall.ai" ok={settings.recall_configured} />
-          <ReadinessChip label="OpenAI" ok={settings.openai_configured} />
+          <ReadinessChip label="AI provider" ok={settings.ai_configured} />
           <ReadinessChip label="pgvector Vaults" ok={settings.knowledge_available} optional />
         </div>
 
-        {(!settings.recall_configured || !settings.openai_configured) && (
+        {(!settings.recall_configured || !settings.ai_configured) && (
           <Button
             type="button"
             variant="outline"
@@ -417,7 +417,7 @@ export function MeetingDetail({
               {current.latest_question && (
                 <StatusPill
                   status={current.playback || current.answer_status}
-                  label={replyLabel(current, settings.openai_configured)}
+                  label={replyLabel(current, settings.ai_configured)}
                 />
               )}
             </div>
@@ -505,7 +505,7 @@ export function MeetingDetail({
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={!!busy || !settings.openai_configured}
+                disabled={!!busy || !settings.ai_configured}
                 onClick={() => onRetrySummary(current)}
                 className="rounded-lg border-line-strong bg-surface-sunken hover:bg-surface-raised"
               >

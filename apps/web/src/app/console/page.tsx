@@ -355,8 +355,8 @@ function ConsoleInner() {
     const keys = Object.fromEntries(new FormData(form));
     void perform("settings", async () => {
       setSettings(await api<Settings>("settings", "PUT", keys));
-      for (const field of form.querySelectorAll("input[type=password]")) {
-        (field as HTMLInputElement).value = "";
+      for (const field of form.querySelectorAll<HTMLInputElement>("input[data-secret]")) {
+        field.value = "";
       }
       setCheckResult(null);
       toast.success("Provider settings saved securely");
@@ -369,9 +369,10 @@ function ConsoleInner() {
       setCheckResult(result);
       setCheckedAt(new Date().toLocaleTimeString());
       const allOk =
+        result.public_url &&
         result.recall &&
         result.text_model &&
-        result.speech_model &&
+        (result.speech_model ?? true) &&
         (result.embedding_model ?? true);
       if (allOk) {
         toast.success("All provider endpoints operational");
@@ -441,7 +442,7 @@ function ConsoleInner() {
   const current = meeting?.id === selected ? meeting : null;
   const attachedBase = bases.find((base) => base.id === current?.knowledge_id);
   const viewInfo = VIEW_META[view];
-  const needsSetup = !settings.recall_configured || !settings.openai_configured;
+  const needsSetup = !settings.recall_configured || !settings.ai_configured;
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between gap-6">
@@ -692,7 +693,7 @@ function ConsoleInner() {
                   <Knowledge
                     bases={bases}
                     reload={reloadBases}
-                    canIndex={settings.openai_configured}
+                    canIndex={settings.embedding_configured}
                   />
                 ) : (
                   <section className="rounded-2xl border border-line bg-card p-8">

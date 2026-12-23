@@ -77,11 +77,11 @@ export const nameForTime = (seconds: number) => {
     : `${minutes}:${secs}`;
 };
 
-export function replyLabel(session: Session, openaiConfigured: boolean) {
+export function replyLabel(session: Session, aiConfigured: boolean) {
   const status = session.answer_status;
   if (status === "interrupted") return label(status);
-  if (!openaiConfigured && (status === "pending" || !status)) {
-    return "Set up OpenAI to answer questions";
+  if (!aiConfigured && (status === "pending" || !status)) {
+    return "Set up an AI provider to answer questions";
   }
   if (status === "pending") return label(status);
   if (session.playback === "failed") return "Playback failed";

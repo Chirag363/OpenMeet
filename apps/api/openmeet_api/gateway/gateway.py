@@ -17,7 +17,7 @@ from openmeet_api.features.meetings.session import Session, digest
 from openmeet_api.gateway.agents import AgentStore, Profile, RemoteAgent
 from openmeet_api.gateway.messages import MessageStore
 from openmeet_api.gateway.policy import Refused, first_status
-from openmeet_api.harness import OPEN, Event, Reply, Source, Turn, without_citations
+from openmeet_api.harness import OPEN, Event, Reply, Source, Turn, plain, without_citations
 from openmeet_api.transports.base import Status
 
 
@@ -78,6 +78,8 @@ class Gateway:
     async def attach(self, session: Session, agent: Profile) -> None:
         if session.status.terminal:
             raise Refused("That meeting has ended")
+        if session.leave_requested:
+            raise Refused("The bot is just leaving that meeting. Try again in a moment.")
         if agent.id not in session.agents:
             await self.store.attach(session.id, agent.id)
             session.agents[agent.id] = RemoteAgent(agent)
@@ -113,11 +115,14 @@ class Gateway:
         await set_sharing(self.state, await self.meeting(agent), on)
 
     async def request(self, agent: Profile, text: str, sources: list[str], question_id: str | None,
-                      key: str | None) -> Turn:
-        """Ask to say something. What happens next depends on the agent's policy."""
+                      key: str | None, private: bool = False) -> Turn:
+        """Ask to say something. What happens next depends on the agent's policy. The operator always sees a
+        `private` one first, because the agent says it holds something of theirs."""
         self.require(agent, "request_to_speak", "You may listen but not speak.")
         session, floor = await self.meeting(agent), self.state.floor
         text = text.strip()
+        if len(text) <= MAX_TEXT:  # Cleaning up a much longer one would hold up every call.
+            text = plain(text)
         if not 0 < len(text) <= MAX_TEXT or not without_citations(text):
             raise Refused(f"Say something between 1 and {MAX_TEXT} characters long")
         if len(sources) > 10 or any(not 0 < len(name) <= 200 for name in sources):
@@ -135,7 +140,7 @@ class Gateway:
         self._limit(session, agent)
         status = first_status(agent.risk, agent.visibility)
         absent = waiting[0].stand_in if waiting else None
-        if absent and absent.approve and status == "queued":
+        if status == "queued" and (private or (absent and absent.approve)):
             status = "awaiting_approval"
         turn = Turn(
             agent.id, agent.name, absent.person if absent else agent.owner, text, status,

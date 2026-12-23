@@ -33,6 +33,8 @@ INSTRUCTIONS = """OpenMeet puts you in a live Google Meet or Zoom call through a
 Pass the question_id.
 4. Call leave_meeting when you are done.
 
+Set private on request_to_speak when the answer draws on something only your operator may see. They then release it first.
+
 If a question comes with answering_for, that person has stepped out and you speak for them. Say only what the limits \
 and the transcript establish, and never agree or commit to anything for them.
 wait_for_question also brings private messages from your operator. Unlike captions, those are from the person you work \
@@ -47,6 +49,7 @@ RequestId = Annotated[str | None, Field(description="Your own unique ID for this
 Sources = Annotated[list[str], Field(description="Names of what the answer is based on. Shown on screen. "
                                                  "Mark where each is used with [S1], [S2]")]
 QuestionId = Annotated[str | None, Field(description="From wait_for_question, when answering one")]
+HOLD_SECONDS = 25  # Some agents give up on a tool that takes 30.
 
 
 def _lines(utterances) -> list[dict]:
@@ -86,7 +89,7 @@ def build(gateway: Gateway) -> MCPServer:
     async def context_of(agent: Profile, session: Session) -> dict[str, Any]:
         turns = sorted(session.utterances, key=lambda item: item.start_seconds)
         return {
-            "meeting_id": str(session.id), "platform": session.platform, "status": session.status,
+            "meeting_id": str(session.id), "platform": session.platform, "status": session.status, "reason": session.reason,
             "bot_name": session.name, "sharing_screen": session.sharing,
             "you": {"name": agent.name, "speaks_for": agent.owner, "risk": agent.risk, "visibility": agent.visibility},
             "other_agents": [item.name for item in session.agents.values() if item.id != agent.id],
@@ -124,20 +127,21 @@ def build(gateway: Gateway) -> MCPServer:
     async def get_transcript(
         ctx: Context, meeting_id: MeetingId = None,
         after: Annotated[float, Field(description="Only captions later than this many seconds into the call")] = -1,
-        limit: Annotated[int, Field(ge=1, le=500)] = 200,
+        limit: Annotated[int, Field(ge=1, le=5000)] = 200,
     ) -> dict[str, Any]:
-        """The latest captions, oldest first. This also works for past meetings you were in."""
+        """The latest captions, oldest first, and how the call stands. This also works for past meetings you were in."""
         async with calling(ctx) as agent:
             session = await gateway.meeting(agent, meeting_id)
             store = gateway.state.probe.store
             rows = [Utterance(**row) for row in await store.transcript(session.id)] if store else sorted(
                 session.utterances, key=lambda item: item.start_seconds)
             rows = [row for row in rows if row.start_seconds > after]
-            return {"captions": _lines(rows[-limit:]), "earlier_left_out": max(0, len(rows) - limit)}
+            return {"captions": _lines(rows[-limit:]), "earlier_left_out": max(0, len(rows) - limit),
+                    "status": session.status, "reason": session.reason}
 
     @tool(read_only_hint=True)
     async def wait_for_question(
-        ctx: Context, seconds: Annotated[int, Field(ge=0, le=50, description="How long to wait")] = 45,
+        ctx: Context, seconds: Annotated[int, Field(ge=0, le=50, description="How long to wait")] = HOLD_SECONDS,
     ) -> dict[str, Any]:
         """Wait until someone in the call asks you something, or your operator sends you a private message. Call it
         again if nobody did."""
@@ -147,38 +151,42 @@ def build(gateway: Gateway) -> MCPServer:
             while True:
                 session = gateway.live
                 remote = session.agents.get(agent.id) if session else None
+                here = {"in_meeting": True, "meeting_id": str(session.id)} if remote else {"in_meeting": False}
                 if remote and remote.waiting:
                     question = next(iter(remote.waiting.values()))[0]
                     absent = question.stand_in
-                    return {"question_id": question.id, "question": question.text,
+                    return {"question_id": question.id, "question": question.text, **here,
                             "recent_captions": _lines(question.transcript[-10:]), **_inbox(remote),
                             **({"answering_for": {"person": absent.person, "limits": absent.brief}} if absent else {})}
                 if remote and remote.inbox:
-                    return {"question": None, "in_meeting": True, **_inbox(remote)}
+                    return {"question": None, **here, **_inbox(remote)}
                 if time.monotonic() >= deadline or (joined and not remote):  # Do not wait on a call that has ended.
-                    return {"question": None, "in_meeting": remote is not None}
+                    return {"question": None, **here}
                 joined = remote is not None
                 await asyncio.sleep(0.2)
 
     @tool(destructive_hint=False)
     async def request_to_speak(
         text: str, ctx: Context, question_id: QuestionId = None, sources: Sources = [], request_id: RequestId = None,
+        private: Annotated[bool, Field(description="True if this draws on something only your operator may see. "
+                                                   "They then release it first, whatever your policy")] = False,
     ) -> dict[str, Any]:
         """Ask to say something. Returns at once. Depending on your policy it is queued, waits for the operator's
         approval, or goes to the operator privately. get_meeting_context shows what became of it."""
         async with calling(ctx) as agent:
-            return _turn(await gateway.request(agent, text, sources, question_id, request_id))
+            return _turn(await gateway.request(agent, text, sources, question_id, request_id, private))
 
     @tool(destructive_hint=False)
     async def speak(
         text: str, ctx: Context, question_id: QuestionId = None, sources: Sources = [], request_id: RequestId = None,
     ) -> dict[str, Any]:
-        """Say something in the call, and wait until it has been heard. It goes in the queue behind anything
-        already being said, and is dropped if someone says stop."""
+        """Say something in the call, and wait a while for it to be heard. It goes in the queue behind anything
+        already being said, and is dropped if someone says stop. If it comes back queued or speaking, it is still on
+        its way, so do not say it again."""
         async with calling(ctx) as agent:
             gateway.require(agent, "speak", "You need approval before speaking. Use request_to_speak.")
             turn = await gateway.request(agent, text, sources, question_id, request_id)
-            for _ in range(250):
+            for _ in range(HOLD_SECONDS * 5):
                 if turn.status not in OPEN:
                     break
                 await asyncio.sleep(0.2)

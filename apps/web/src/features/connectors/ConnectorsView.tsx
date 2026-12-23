@@ -7,18 +7,8 @@ import { SecretField } from "@/components/SecretField";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { api } from "@/lib/api";
+import { api, type Connectors, type PrivateAnswer } from "@/lib/api";
 import { cn } from "@/lib/utils";
-
-type Connectors = {
-  treg: { configured: boolean; in_meetings: boolean };
-  composio: {
-    configured: boolean;
-    in_meetings: boolean;
-    error: string | null;
-    apps: { id: string; label: string; enabled: boolean; connected: boolean }[];
-  };
-};
 
 const message = (failure: unknown) => (failure instanceof Error ? failure.message : "The request did not finish.");
 
@@ -27,7 +17,7 @@ export function ConnectorsView({ aiConfigured }: { aiConfigured: boolean }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [revealed, setRevealed] = useState("");
-  const [answer, setAnswer] = useState<{ answer: string; used: string[] } | null>(null);
+  const [answer, setAnswer] = useState<PrivateAnswer | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -134,7 +124,7 @@ export function ConnectorsView({ aiConfigured }: { aiConfigured: boolean }) {
                             void run(app.id, async () => {
                               try {
                                 const { url } = await api<{ url: string }>(`connectors/link/${app.id}`, "POST", {
-                                  callback_url: `${window.location.origin}/console?view=connectors`,
+                                  callback_url: `${window.location.origin}/console/connectors`,
                                 });
                                 if (tab) {
                                   tab.opener = null;
@@ -159,8 +149,17 @@ export function ConnectorsView({ aiConfigured }: { aiConfigured: boolean }) {
                 checked={composio.in_meetings}
                 disabled={!!busy}
                 onChange={(on) => void save("composio_in_meetings", { composio_in_meetings: on })}
-                warning="Anyone in the call can then ask about your email, calendar, and files, and everyone hears the answer."
+                warning="Anyone in the call can then ask about your email, calendar, and files. You see each answer first and choose whether it is said aloud."
               />
+              {composio.in_meetings && (
+                <MeetingToggle
+                  title="Say answers without asking me"
+                  checked={composio.everyone}
+                  disabled={!!busy}
+                  onChange={(on) => void save("composio_everyone", { composio_everyone: on })}
+                  warning="Everyone in the call hears what is found in your accounts, whoever asked. A name in the call does not prove who is speaking."
+                />
+              )}
             </>
           )}
         </Card>
@@ -289,11 +288,13 @@ function Card({
 }
 
 function MeetingToggle({
+  title = "Use in meetings",
   checked,
   disabled,
   onChange,
   warning,
 }: {
+  title?: string;
   checked: boolean;
   disabled: boolean;
   onChange: (on: boolean) => void;
@@ -309,7 +310,7 @@ function MeetingToggle({
         onChange={(event) => onChange(event.target.checked)}
       />
       <span>
-        <span className="block text-sm font-medium text-foreground">Use in meetings</span>
+        <span className="block text-sm font-medium text-foreground">{title}</span>
         <span className="mt-0.5 block text-xs leading-relaxed text-ink-3">{warning}</span>
       </span>
     </label>

@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from openmeet_api.core.ai import Endpoint
 from openmeet_api.core.config import TransportSettings
 from openmeet_api.core.credentials import CredentialStore, ProviderKeys
-from openmeet_api.features.agent.answer import answer_graph
+from openmeet_api.features.agent.answer import write_answer
 from openmeet_api.features.connectors.tools import Connectors, Toolbox
 from openmeet_api.main import create_app
 
@@ -83,12 +83,27 @@ def test_answer_from_a_connected_app_is_read_only(tmp_path):
 
     async def ask(client):
         toolbox = Toolbox(Connectors(client, keys), in_meeting=False)
-        return (await answer_graph(client, CHAT, toolbox).ainvoke(ASK))["answer"], toolbox.used
+        return await write_answer(client, CHAT, ASK, toolbox), toolbox.used
 
     assert run(respond, ask) == ("Yes, one from Dana this morning.", ["Gmail"])
     assert executed == [{"tool_slug": "GMAIL_FETCH_EMAILS", "arguments": {"query": "launch"}}]
     assert chats[1]["messages"][2]["tool_calls"][0]["extra_content"] == {"signature": "keep-me"}
     assert "Launch on Friday" in chats[2]["messages"][-1]["content"]
+
+
+def test_app_results_are_private_in_a_meeting_unless_everyone_may_ask(tmp_path):
+    def private(in_meeting):
+        async def attempt(client):
+            toolbox = Toolbox(Connectors(client, keys), in_meeting=in_meeting)
+            toolbox.found["GMAIL_FETCH_EMAILS"] = "gmail"
+            await toolbox.run("use_app_tool", '{"name": "GMAIL_FETCH_EMAILS", "arguments_json": "{}"}')
+            return toolbox.private
+        return run(lambda request: httpx.Response(500), attempt)  # Even a failure counts.
+
+    keys = store(tmp_path, composio_key="c", composio_apps="gmail", composio_in_meetings=True)
+    assert private(True) and not private(False)
+    keys.save(ProviderKeys(composio_everyone=True))
+    assert not private(True)
 
 
 def test_a_tool_that_was_not_looked_up_is_refused(tmp_path):
@@ -117,7 +132,7 @@ def test_the_model_cannot_loop_on_tools_forever(tmp_path):
                               else {"choices": [{"message": {"content": "Here is what I found."}}]})
 
     async def ask(client):
-        return (await answer_graph(client, CHAT, Toolbox(Connectors(client, keys), in_meeting=False)).ainvoke(ASK))["answer"]
+        return await write_answer(client, CHAT, ASK, Toolbox(Connectors(client, keys), in_meeting=False))
 
     assert run(respond, ask) == "Here is what I found."
     assert len(chats) == 5

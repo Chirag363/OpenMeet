@@ -121,6 +121,8 @@ class Toolbox:
 
     def __init__(self, connectors: Connectors, *, in_meeting: bool):
         self.connectors = connectors
+        self.in_meeting = in_meeting
+        self.private = False  # The answer drew on accounts that only their owner may see.
         available = connectors.available(in_meeting=in_meeting)
         self.definitions = [WEB_SEARCH] * available["treg"] + [FIND_APP_TOOLS, USE_APP_TOOL] * available["composio"]
         self.found: dict[str, str] = {}
@@ -172,6 +174,8 @@ class Toolbox:
         if name not in self.found:
             raise ValueError("Look the tool up with find_app_tools first")
         arguments = json.loads(arguments_json or "{}")
+        # Set before the call, because even an empty or failed result says something about the account.
+        self.private = self.in_meeting and not self.connectors.keys.saved.composio_everyone
         session = await self.connectors.session()
         result = await self.connectors._composio(
             "POST", f"/tool_router/session/{session}/execute", json={"tool_slug": name, "arguments": arguments})

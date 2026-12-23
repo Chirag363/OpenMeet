@@ -32,6 +32,8 @@ class ProviderKeys(BaseModel):
     composio_apps: str = Field(default="", max_length=300, pattern=r"^[a-z_,]*$")
     # Off by default, because anyone in the call can ask and everyone hears the answer.
     composio_in_meetings: bool = False
+    # Otherwise the operator releases each answer first. A name in the call is not proof of who is asking.
+    composio_everyone: bool = False
     treg_in_meetings: bool = False
     recall_region: str = ""
     custom_base_url: str = Field(default="", max_length=300)
@@ -128,6 +130,10 @@ class CredentialStore:
     @property
     def wake_names(self) -> tuple[str, ...]:
         return tuple(name.strip() for name in self.saved.wake_names.split(",") if name.strip())
+
+    @property
+    def speech(self) -> Endpoint | None:
+        return self._endpoint("speech")
 
     @property
     def embedding(self) -> Endpoint | None:

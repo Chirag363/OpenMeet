@@ -75,7 +75,7 @@ You need Docker with Compose, Python 3 to generate secrets, a Recall.ai workspac
    ```
 
 3. Expose only the [public callback routes](docs/operations.md#public-callbacks) on `OPENMEET_PUBLIC_URL` and subscribe the lifecycle endpoint in Recall. Keep the dashboard, operator API, and database off public ingress.
-4. Open [http://localhost:3000](http://localhost:3000), sign in with `OPENMEET_ADMIN_TOKEN`, save your provider keys in **Settings**, and click **Check connections**.
+4. Open [http://localhost:3000](http://localhost:3000) (landing page) or go straight to [http://localhost:3000/console](http://localhost:3000/console) (**Open console**), sign in with `OPENMEET_ADMIN_TOKEN`, save your provider keys in **Settings**, and click **Check connections**.
 5. Join a call you control, admit the bot, wait for **Listening**, and say: *"OpenMeet, what did we decide?"*
 
 ### Option 2: Hybrid Local Development (Faster Reloads)

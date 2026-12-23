@@ -2286,6 +2286,258 @@
         }
       }
     },
+    "/transport/sessions/{session_id}/work": {
+      "delete": {
+        "summary": "Take Down Work",
+        "description": "Clear finished work from the shared screen. The screen itself stays shared.",
+        "operationId": "take_down_work_transport_sessions__session_id__work_delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transport/sessions/{session_id}/handover": {
+      "put": {
+        "summary": "Hand Over",
+        "description": "Step out, and let an agent answer questions put to you.",
+        "operationId": "hand_over_transport_sessions__session_id__handover_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandoverInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Take Back",
+        "operationId": "take_back_transport_sessions__session_id__handover_delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transport/sessions/{session_id}/messages": {
+      "get": {
+        "summary": "Read Messages",
+        "operationId": "read_messages_transport_sessions__session_id__messages_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Message"
+                  },
+                  "title": "Response Read Messages Transport Sessions  Session Id  Messages Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Send Message",
+        "description": "Write to an agent in the meeting privately. OpenMeet itself replies at once, also after the meeting.",
+        "operationId": "send_message_transport_sessions__session_id__messages_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Message"
+                  },
+                  "title": "Response Send Message Transport Sessions  Session Id  Messages Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/transport/events": {
       "get": {
         "summary": "Operator Events",
@@ -2317,6 +2569,117 @@
             "HTTPBearer": []
           }
         ]
+      }
+    },
+    "/transport/proactive": {
+      "get": {
+        "summary": "Proactive",
+        "operationId": "proactive_transport_proactive_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Proactive"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "Set Proactive",
+        "description": "Unlike the keys, this can change during a meeting.",
+        "operationId": "set_proactive_transport_proactive_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Level"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Proactive"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/transport/sessions/{session_id}/proactive/replay": {
+      "post": {
+        "summary": "Replay",
+        "description": "Try it on a finished meeting. Nothing is saved or said.",
+        "operationId": "replay_transport_sessions__session_id__proactive_replay_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProactiveReplay"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/health": {
@@ -2640,16 +3003,33 @@
             "enum": [
               "awaiting_approval",
               "private",
+              "noted",
               "queued",
               "speaking",
               "spoken",
               "shown",
+              "on_screen",
+              "taken_down",
               "rejected",
               "cancelled",
               "expired",
               "failed"
             ],
             "title": "Status"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "say",
+              "note",
+              "offer",
+              "work"
+            ],
+            "title": "Kind"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
           },
           "created_at": {
             "type": "string",
@@ -2671,6 +3051,8 @@
           "text",
           "sources",
           "status",
+          "kind",
+          "title",
           "created_at",
           "expires_at"
         ],
@@ -3152,6 +3534,68 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "Handover": {
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "title": "Agent Id"
+          },
+          "person": {
+            "type": "string",
+            "title": "Person"
+          },
+          "brief": {
+            "type": "string",
+            "title": "Brief"
+          },
+          "approve": {
+            "type": "boolean",
+            "title": "Approve"
+          }
+        },
+        "type": "object",
+        "required": [
+          "agent_id",
+          "person",
+          "brief",
+          "approve"
+        ],
+        "title": "Handover"
+      },
+      "HandoverInput": {
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Agent Id"
+          },
+          "person": {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "^\\w[\\w .'-]*$",
+            "title": "Person"
+          },
+          "brief": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Brief"
+          },
+          "approve": {
+            "type": "boolean",
+            "title": "Approve",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "agent_id",
+          "person",
+          "brief"
+        ],
+        "title": "HandoverInput"
+      },
       "KeyTestResult": {
         "properties": {
           "ok": {
@@ -3209,6 +3653,25 @@
         ],
         "title": "KnowledgeBase"
       },
+      "Level": {
+        "properties": {
+          "level": {
+            "type": "string",
+            "enum": [
+              "off",
+              "private",
+              "ask"
+            ],
+            "title": "Level"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "level"
+        ],
+        "title": "Level"
+      },
       "Link": {
         "properties": {
           "callback_url": {
@@ -3253,6 +3716,68 @@
           "action_items"
         ],
         "title": "MeetingSummary"
+      },
+      "Message": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "agent_id": {
+            "type": "string",
+            "title": "Agent Id"
+          },
+          "agent": {
+            "type": "string",
+            "title": "Agent"
+          },
+          "from_operator": {
+            "type": "boolean",
+            "title": "From Operator"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "agent_id",
+          "agent",
+          "from_operator",
+          "text",
+          "created_at"
+        ],
+        "title": "Message"
+      },
+      "MessageInput": {
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Agent Id",
+            "default": "openmeet"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "MessageInput"
       },
       "NewDocument": {
         "properties": {
@@ -3403,6 +3928,66 @@
         ],
         "title": "PrivateAnswer"
       },
+      "Proactive": {
+        "properties": {
+          "level": {
+            "type": "string",
+            "enum": [
+              "off",
+              "private",
+              "ask"
+            ],
+            "title": "Level"
+          },
+          "notes": {
+            "type": "integer",
+            "title": "Notes"
+          },
+          "shared": {
+            "type": "integer",
+            "title": "Shared"
+          },
+          "dismissed": {
+            "type": "integer",
+            "title": "Dismissed"
+          },
+          "offers": {
+            "type": "integer",
+            "title": "Offers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "level",
+          "notes",
+          "shared",
+          "dismissed",
+          "offers"
+        ],
+        "title": "Proactive",
+        "description": "The setting, and what became of the notes so far."
+      },
+      "ProactiveReplay": {
+        "properties": {
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/ReplayedNote"
+            },
+            "type": "array",
+            "title": "Notes"
+          },
+          "complete": {
+            "type": "boolean",
+            "title": "Complete"
+          }
+        },
+        "type": "object",
+        "required": [
+          "notes",
+          "complete"
+        ],
+        "title": "ProactiveReplay"
+      },
       "Queued": {
         "properties": {
           "queued": {
@@ -3468,6 +4053,54 @@
           "effect"
         ],
         "title": "Rating"
+      },
+      "ReplayedNote": {
+        "properties": {
+          "at": {
+            "type": "number",
+            "title": "At"
+          },
+          "topic": {
+            "type": "string",
+            "title": "Topic"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/AnswerSource"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "said_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Said At"
+          },
+          "interrupts": {
+            "type": "boolean",
+            "title": "Interrupts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "topic",
+          "text",
+          "sources",
+          "said_at",
+          "interrupts"
+        ],
+        "title": "ReplayedNote"
       },
       "ServerInput": {
         "properties": {
@@ -3711,6 +4344,16 @@
             "type": "array",
             "title": "Turns"
           },
+          "handover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Handover"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sharing": {
             "type": "boolean",
             "title": "Sharing"
@@ -3778,6 +4421,7 @@
           "answer_ms",
           "agents",
           "turns",
+          "handover",
           "sharing",
           "transcript"
         ],

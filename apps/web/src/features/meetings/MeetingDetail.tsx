@@ -12,6 +12,7 @@ import {
   Loader2,
   Lock,
   Mic,
+  MonitorUp,
   PhoneOff,
   Radio,
   RefreshCw,
@@ -100,6 +101,7 @@ export function MeetingDetail({
   refreshing,
   onStop,
   onRecover,
+  onShare,
   onRelease,
   onRetrySummary,
   onRefresh,
@@ -114,6 +116,7 @@ export function MeetingDetail({
   refreshing: boolean;
   onStop: (session: Session) => void;
   onRecover: (session: Session) => void;
+  onShare: (session: Session, share: boolean) => void;
   onRelease: (session: Session) => void;
   onRetrySummary: (session: Session) => void;
   onRefresh: (session: Session) => void;
@@ -210,11 +213,11 @@ export function MeetingDetail({
 
         <div className="mt-7 grid w-full max-w-md grid-cols-1 gap-2.5 text-left sm:grid-cols-3">
           <ReadinessChip label="Recall.ai" ok={settings.recall_configured} />
-          <ReadinessChip label="OpenAI" ok={settings.openai_configured} />
+          <ReadinessChip label="AI provider" ok={settings.ai_configured} />
           <ReadinessChip label="pgvector Vaults" ok={settings.knowledge_available} optional />
         </div>
 
-        {(!settings.recall_configured || !settings.openai_configured) && (
+        {(!settings.recall_configured || !settings.ai_configured) && (
           <Button
             type="button"
             variant="outline"
@@ -305,6 +308,22 @@ export function MeetingDetail({
 
             {isActive && (
               <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!!busy || current.status !== "listening"}
+                  onClick={() => onShare(current, !current.sharing)}
+                  className="rounded-lg border-line-strong bg-surface-sunken hover:bg-surface-raised"
+                >
+                  {busy === "share" ? (
+                    <Loader2 data-icon="inline-start" className="animate-spin" />
+                  ) : (
+                    <MonitorUp data-icon="inline-start" />
+                  )}
+                  {current.sharing ? "Stop sharing" : "Share answers on screen"}
+                </Button>
+
                 <Button
                   type="button"
                   variant="outline"
@@ -417,7 +436,7 @@ export function MeetingDetail({
               {current.latest_question && (
                 <StatusPill
                   status={current.playback || current.answer_status}
-                  label={replyLabel(current, settings.openai_configured)}
+                  label={replyLabel(current, settings.ai_configured)}
                 />
               )}
             </div>
@@ -443,6 +462,11 @@ export function MeetingDetail({
                       </p>
                     )}
                   <p className="text-sm leading-relaxed text-ink-1">{current.answer}</p>
+                  {current.answer_ms != null && (
+                    <p className="mt-2 text-xs text-ink-4">
+                      Ready to speak in {(current.answer_ms / 1000).toFixed(1)}s
+                    </p>
+                  )}
                   {!!current.answer_sources?.length && (
                     <div className="mt-3 flex flex-wrap gap-2" aria-label="Sources">
                       {current.answer_sources.map((source) => (
@@ -451,8 +475,9 @@ export function MeetingDetail({
                           variant="outline"
                           className="border-line-strong bg-surface-sunken font-mono text-[10px] text-ink-2"
                         >
-                          <FileText className="mr-1 size-3 text-primary" aria-hidden="true" />[
-                          {source.id}] {source.filename}
+                          <FileText className="mr-1 size-3 text-primary" aria-hidden="true" />
+                          {source.id !== source.filename && `[${source.id}] `}
+                          {source.filename}
                           {source.page ? `, p. ${source.page}` : ""}
                         </Badge>
                       ))}
@@ -505,7 +530,7 @@ export function MeetingDetail({
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={!!busy || !settings.openai_configured}
+                disabled={!!busy || !settings.ai_configured}
                 onClick={() => onRetrySummary(current)}
                 className="rounded-lg border-line-strong bg-surface-sunken hover:bg-surface-raised"
               >

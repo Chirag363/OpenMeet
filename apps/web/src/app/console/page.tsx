@@ -11,6 +11,7 @@ import {
   Loader2,
   LogOut,
   Menu,
+  Plug,
   Radio,
   Settings2,
   Video,
@@ -30,6 +31,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { SignInPanel } from "@/features/auth/SignInPanel";
+import { ConnectorsView } from "@/features/connectors/ConnectorsView";
 import { Knowledge } from "@/features/knowledge/KnowledgeView";
 import { JoinMeetingForm } from "@/features/meetings/JoinMeetingForm";
 import { MeetingDetail } from "@/features/meetings/MeetingDetail";
@@ -51,7 +53,7 @@ import {
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-type ConsoleView = "meetings" | "knowledge" | "settings";
+type ConsoleView = "meetings" | "knowledge" | "connectors" | "settings";
 
 const VIEW_META: Record<
   ConsoleView,
@@ -68,6 +70,12 @@ const VIEW_META: Record<
     title: "Knowledge Vaults",
     subtitle: "Manage pgvector documents and call-shareable spoken answer policies",
     icon: Database,
+  },
+  connectors: {
+    label: "Connectors",
+    title: "Connectors",
+    subtitle: "Let OpenMeet look things up in your apps and on the web",
+    icon: Plug,
   },
   settings: {
     label: "Settings",
@@ -86,7 +94,7 @@ function isSettledArchive(session: Session, databaseConfigured: boolean) {
 }
 
 function parseView(raw: string | null): ConsoleView {
-  if (raw === "knowledge" || raw === "settings" || raw === "meetings") return raw;
+  if (raw === "knowledge" || raw === "connectors" || raw === "settings" || raw === "meetings") return raw;
   return "meetings";
 }
 
@@ -355,8 +363,8 @@ function ConsoleInner() {
     const keys = Object.fromEntries(new FormData(form));
     void perform("settings", async () => {
       setSettings(await api<Settings>("settings", "PUT", keys));
-      for (const field of form.querySelectorAll("input[type=password]")) {
-        (field as HTMLInputElement).value = "";
+      for (const field of form.querySelectorAll<HTMLInputElement>("input[data-secret]")) {
+        field.value = "";
       }
       setCheckResult(null);
       toast.success("Provider settings saved securely");
@@ -369,9 +377,10 @@ function ConsoleInner() {
       setCheckResult(result);
       setCheckedAt(new Date().toLocaleTimeString());
       const allOk =
+        result.public_url &&
         result.recall &&
         result.text_model &&
-        result.speech_model &&
+        (result.speech_model ?? true) &&
         (result.embedding_model ?? true);
       if (allOk) {
         toast.success("All provider endpoints operational");
@@ -441,7 +450,7 @@ function ConsoleInner() {
   const current = meeting?.id === selected ? meeting : null;
   const attachedBase = bases.find((base) => base.id === current?.knowledge_id);
   const viewInfo = VIEW_META[view];
-  const needsSetup = !settings.recall_configured || !settings.openai_configured;
+  const needsSetup = !settings.recall_configured || !settings.ai_configured;
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between gap-6">
@@ -517,7 +526,7 @@ function ConsoleInner() {
 
         {/* Navigation */}
         <nav aria-label="Workspace" className="flex flex-col gap-1">
-          {(["meetings", "knowledge", "settings"] as const).map((section) => {
+          {(["meetings", "knowledge", "connectors", "settings"] as const).map((section) => {
             const meta = VIEW_META[section];
             const Icon = meta.icon;
             const currentNav = view === section;
@@ -692,7 +701,7 @@ function ConsoleInner() {
                   <Knowledge
                     bases={bases}
                     reload={reloadBases}
-                    canIndex={settings.openai_configured}
+                    canIndex={settings.embedding_configured}
                   />
                 ) : (
                   <section className="rounded-2xl border border-line bg-card p-8">
@@ -706,6 +715,16 @@ function ConsoleInner() {
                     </p>
                   </section>
                 )}
+              </motion.div>
+            ) : view === "connectors" ? (
+              <motion.div
+                key="connectors"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2 }}
+              >
+                <ConnectorsView aiConfigured={settings.ai_configured} />
               </motion.div>
             ) : view === "settings" ? (
               <motion.div
@@ -777,6 +796,12 @@ function ConsoleInner() {
                     void perform("recover", async () => {
                       setMeeting(await api<Session>(`sessions/${session.id}/recover`, "POST"));
                       toast.success("Bot status refreshed");
+                    })
+                  }
+                  onShare={(session, share) =>
+                    void perform("share", async () => {
+                      setMeeting(await api<Session>(`sessions/${session.id}/share`, share ? "POST" : "DELETE"));
+                      toast.success(share ? "Sharing answers in the meeting" : "Stopped sharing");
                     })
                   }
                   onRelease={(session) =>

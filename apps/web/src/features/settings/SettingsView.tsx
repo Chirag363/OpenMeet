@@ -7,8 +7,6 @@ import {
   Check,
   Copy,
   Database,
-  Eye,
-  EyeOff,
   KeyRound,
   Loader2,
   Lock,
@@ -17,6 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import SpotlightCard from "@/components/SpotlightCard";
+import { SecretField } from "@/components/SecretField";
 import { StatusPill } from "@/components/StatusPill";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -31,11 +30,21 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import type { ConnectionCheckResult, Settings } from "@/lib/api";
+import { type AiJob, type ConnectionCheckResult, type Settings } from "@/lib/api";
 
 const WEBHOOK_PATHS = [
   { label: "Lifecycle events", path: "/transport/recall/lifecycle" },
   { label: "Transcript events", path: "/transport/recall/transcript" },
+];
+
+const JOBS: { job: AiJob; label: string; hint: string }[] = [
+  { job: "chat", label: "Answers and summaries", hint: "Writes replies during the call and the summary after it." },
+  { job: "speech", label: "Voice", hint: "Speaks answers into the call." },
+  {
+    job: "embedding",
+    label: "Knowledge search",
+    hint: "Indexes and searches documents. Upload documents again after changing this.",
+  },
 ];
 
 export function SettingsView({
@@ -56,6 +65,7 @@ export function SettingsView({
   onCheck: () => void;
 }) {
   const [region, setRegion] = useState(settings.recall_region);
+  const [choices, setChoices] = useState(settings.choices);
   const [showFields, setShowFields] = useState<Record<string, boolean>>({});
   const [copiedPath, setCopiedPath] = useState("");
 
@@ -74,21 +84,36 @@ export function SettingsView({
     }
   }
 
+  const providerLabel = (id?: string) => settings.providers.find((item) => item.id === id)?.label ?? "Provider";
+  const custom = choices.chat_provider === "custom";
+  const chatDefault = settings.providers.find(
+    (item) => item.id === (choices.chat_provider || settings.ai.chat?.provider),
+  )?.chat;
+
   const diagnosticRows = checkResult
-    ? [
-        { name: "Recall.ai Bot API", ok: checkResult.recall, hint: `Region: ${settings.recall_region}` },
-        { name: "OpenAI Chat / Reasoning Model", ok: checkResult.text_model, hint: "Text answers & summaries" },
-        { name: "OpenAI Realtime Voice Model", ok: checkResult.speech_model, hint: "Spoken TTS synthesis" },
-        ...(checkResult.embedding_model !== undefined
-          ? [
-              {
-                name: "OpenAI Embeddings Model",
-                ok: checkResult.embedding_model,
-                hint: "pgvector document search",
-              },
-            ]
-          : []),
-      ]
+    ? (
+        [
+          { key: "public_url", name: "Public URL", hint: "Recall can reach this server" },
+          { key: "recall", name: "Recall.ai Bot API", hint: `Region: ${settings.recall_region}` },
+          {
+            key: "text_model",
+            name: `${providerLabel(settings.ai.chat?.provider)} answers`,
+            hint: settings.ai.chat?.model,
+          },
+          {
+            key: "speech_model",
+            name: `${providerLabel(settings.ai.speech?.provider)} voice`,
+            hint: settings.ai.speech?.model,
+          },
+          {
+            key: "embedding_model",
+            name: `${providerLabel(settings.ai.embedding?.provider)} knowledge search`,
+            hint: settings.ai.embedding?.model,
+          },
+        ] as const
+      )
+        .filter((row) => checkResult[row.key] !== undefined)
+        .map((row) => ({ ...row, ok: checkResult[row.key], hint: checkResult.errors[row.key] ?? row.hint }))
     : [];
 
   return (
@@ -110,7 +135,7 @@ export function SettingsView({
                 Encrypted Provider Vault
               </h2>
               <p className="text-xs text-ink-4">
-                Keys are encrypted with Fernet on disk and never returned to the browser.
+                Keys are encrypted on the server and never sent back. Leave a field blank to keep its saved key.
               </p>
             </div>
           </div>
@@ -120,8 +145,8 @@ export function SettingsView({
               label={settings.recall_configured ? "Recall Ready" : "Recall Missing"}
             />
             <StatusPill
-              status={settings.openai_configured ? "operational" : "pending"}
-              label={settings.openai_configured ? "OpenAI Ready" : "OpenAI Missing"}
+              status={settings.ai_configured ? "operational" : "pending"}
+              label={settings.ai_configured ? "AI Ready" : "AI Missing"}
             />
           </div>
         </div>
@@ -164,31 +189,123 @@ export function SettingsView({
           </div>
 
           <SecretField
-            id="recall-api-key"
             name="recall_api_key"
             label="Recall API key"
             placeholder="Paste Recall API token"
+            configured={settings.recall_configured}
+            test={{ provider: "recall", region }}
             revealed={!!showFields.recall_api_key}
             onToggle={() => toggleReveal("recall_api_key")}
           />
 
           <SecretField
-            id="recall-webhook-secret"
             name="recall_webhook_secret"
             label="Recall webhook signing secret"
             placeholder="whsec_…"
+            configured={settings.recall_configured}
             revealed={!!showFields.recall_webhook_secret}
             onToggle={() => toggleReveal("recall_webhook_secret")}
           />
 
-          <SecretField
-            id="openai-api-key"
-            name="openai_key"
-            label="OpenAI API key"
-            placeholder="sk-…"
-            revealed={!!showFields.openai_key}
-            onToggle={() => toggleReveal("openai_key")}
+          <TextField
+            name="wake_names"
+            label="Other names it answers to (optional)"
+            placeholder="Jarvis, Notetaker"
+            value={choices.wake_names}
+            onChange={(wake_names) => setChoices((prev) => ({ ...prev, wake_names }))}
           />
+
+          <Separator className="my-2 bg-fill-strong" />
+
+          <div>
+            <h3 className="font-display text-base font-semibold text-foreground">AI providers</h3>
+            <p className="mt-1 text-xs leading-relaxed text-ink-4">
+              One key is enough to start. OpenAI and Gemini can answer, speak, and search documents. The others
+              answer only, so pair them with an OpenAI or Gemini key for voice.
+            </p>
+          </div>
+
+          {JOBS.map(({ job, label, hint }) => {
+            const field = `${job}_provider` as const;
+            const resolved = settings.ai[job];
+            return (
+              <div key={job} className="flex flex-col gap-1.5">
+                <Label htmlFor={field} className="text-xs font-medium text-ink-2">
+                  {label}
+                </Label>
+                <input type="hidden" name={field} value={choices[field]} />
+                <Select
+                  value={choices[field] || "auto"}
+                  onValueChange={(value) =>
+                    setChoices((prev) => ({
+                      ...prev,
+                      [field]: value === "auto" ? "" : value,
+                      // A model name belongs to its provider, so switching starts from the default.
+                      ...(job === "chat" ? { chat_model: "" } : {}),
+                    }))
+                  }
+                >
+                  <SelectTrigger id={field} className="h-10 w-full border-line-strong bg-surface-sunken text-sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="border-line-strong bg-popover text-foreground">
+                    <SelectGroup>
+                      <SelectItem value="auto">
+                        Automatic{resolved && !settings.choices[field] ? ` (${providerLabel(resolved.provider)})` : ""}
+                      </SelectItem>
+                      {settings.providers
+                        .filter((item) => item[job] || (job === "chat" && item.id === "custom"))
+                        .map((item) => (
+                          <SelectItem key={item.id} value={item.id}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+                <p className="text-[11px] text-ink-4">{hint}</p>
+              </div>
+            );
+          })}
+
+          <TextField
+            name="chat_model"
+            label={custom ? "Answer model" : "Answer model (optional)"}
+            placeholder={chatDefault || "Model name"}
+            required={custom}
+            value={choices.chat_model}
+            onChange={(chat_model) => setChoices((prev) => ({ ...prev, chat_model }))}
+          />
+
+          {custom ? (
+            <TextField
+              name="custom_base_url"
+              label="Base URL"
+              placeholder="http://host.docker.internal:11434/v1"
+              required
+              value={choices.custom_base_url}
+              onChange={(custom_base_url) => setChoices((prev) => ({ ...prev, custom_base_url }))}
+            />
+          ) : null}
+
+          {settings.providers
+            .filter((item) => item.id !== "custom" || custom)
+            .map((item) => (
+              <SecretField
+                key={item.id}
+                name={`${item.id}_key`}
+                label={item.id === "custom" ? "API key (optional)" : `${item.label} API key`}
+                placeholder="Paste key"
+                configured={item.id !== "custom" && item.configured}
+                test={{
+                  provider: item.id,
+                  model: choices.chat_provider === item.id ? choices.chat_model : "",
+                  base_url: item.id === "custom" ? choices.custom_base_url : "",
+                }}
+                revealed={!!showFields[item.id]}
+                onToggle={() => toggleReveal(item.id)}
+              />
+            ))}
 
           <div className="mt-2 flex flex-wrap items-center gap-3">
             <Button
@@ -238,7 +355,7 @@ export function SettingsView({
               type="button"
               variant="outline"
               size="sm"
-              disabled={!!busy || !settings.recall_configured || !settings.openai_configured}
+              disabled={!!busy || !settings.recall_configured || !settings.ai_configured}
               onClick={onCheck}
               className="rounded-lg border-line-strong bg-surface-sunken hover:bg-surface-raised"
             >
@@ -262,7 +379,7 @@ export function SettingsView({
                 >
                   <div className="min-w-0">
                     <p className="truncate text-xs font-medium text-foreground">{row.name}</p>
-                    <p className="text-[11px] text-ink-4">{row.hint}</p>
+                    <p className="break-words text-[11px] text-ink-4">{row.hint}</p>
                   </div>
                   <StatusPill
                     status={row.ok ? "operational" : "unavailable"}
@@ -278,8 +395,8 @@ export function SettingsView({
             </div>
           ) : (
             <div className="mt-5 rounded-xl border border-dashed border-line bg-surface-sunken/60 p-4 text-xs leading-relaxed text-ink-4">
-              Run <span className="text-foreground">Check connections</span> after configuring Recall
-              and OpenAI to verify each API and model endpoint independently.
+              Run <span className="text-foreground">Check connections</span> after saving your keys. It
+              checks that each service accepts your keys.
             </div>
           )}
         </section>
@@ -361,8 +478,9 @@ export function SettingsView({
           <p className="mt-4 flex items-start gap-2 text-[11px] leading-relaxed text-ink-4">
             <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
             <span>
-              Provider keys remain strictly server-side. Recall processes meeting audio, and OpenAI
-              processes only the text needed for replies, summaries, and indexing.
+              Provider keys stay on the server. Recall processes meeting audio. Your chosen AI providers
+              receive only the text needed for replies, summaries, and indexing. Google may use free-tier
+              Gemini content to improve its products.
             </span>
           </p>
         </section>
@@ -371,45 +489,37 @@ export function SettingsView({
   );
 }
 
-function SecretField({
-  id,
+function TextField({
   name,
   label,
   placeholder,
-  revealed,
-  onToggle,
+  required,
+  value,
+  onChange,
 }: {
-  id: string;
   name: string;
   label: string;
   placeholder: string;
-  revealed: boolean;
-  onToggle: () => void;
+  required?: boolean;
+  value: string;
+  onChange: (value: string) => void;
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id} className="text-xs font-medium text-ink-2">
+      <Label htmlFor={name} className="text-xs font-medium text-ink-2">
         {label}
       </Label>
-      <div className="relative">
-        <Input
-          id={id}
-          name={name}
-          type={revealed ? "text" : "password"}
-          autoComplete="new-password"
-          placeholder={placeholder}
-          required
-          className="h-10 border-line-strong bg-surface-sunken pr-10 font-mono text-xs placeholder:font-sans placeholder:text-ink-5"
-        />
-        <button
-          type="button"
-          onClick={onToggle}
-          aria-label={revealed ? `Hide ${label}` : `Show ${label}`}
-          className="absolute top-1/2 right-1.5 -translate-y-1/2 inline-flex size-7 items-center justify-center rounded-md text-ink-4 transition-colors hover:bg-fill-strong hover:text-foreground"
-        >
-          {revealed ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-        </button>
-      </div>
+      <Input
+        id={name}
+        name={name}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={placeholder}
+        required={required}
+        autoComplete="off"
+        spellCheck={false}
+        className="h-10 border-line-strong bg-surface-sunken font-mono text-xs placeholder:text-ink-5"
+      />
     </div>
   );
 }

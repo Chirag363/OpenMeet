@@ -1,6 +1,6 @@
 # Architecture and release plan
 
-OpenMeet is a self-hosted single-workspace application. Recall runs the Google Meet or Zoom participant and sends lifecycle and transcript events. OpenAI supplies chat, speech, and embeddings. Provider contracts are implemented in code. End-to-end support for a specific account or host configuration requires the [transport checks](transport-test.md).
+OpenMeet is a self-hosted single-workspace application. Recall runs the Google Meet or Zoom participant and sends lifecycle and transcript events. A configurable AI provider supplies chat, speech, and embeddings. OpenAI and Gemini cover all three. Provider contracts are implemented in code. End-to-end support for a specific account or host configuration requires the [transport checks](transport-test.md).
 
 ## Runtime flow
 
@@ -12,7 +12,7 @@ flowchart LR
     Recall -->|Signed events and playback requests| API
     API -->|Meeting state and jobs| DB[(PostgreSQL with pgvector)]
     Worker[Background worker] -->|Claim jobs and save results| DB
-    API -->|Answers, voice, retrieval queries| Models[OpenAI]
+    API -->|Answers, voice, retrieval queries| Models[AI providers]
     Worker -->|Summaries and document embeddings| Models
 ```
 
@@ -29,9 +29,10 @@ flowchart LR
 | [`apps/api/openmeet_api/core/`](../apps/api/openmeet_api/core/), [`apps/api/openmeet_api/jobs/`](../apps/api/openmeet_api/jobs/) | Configuration, encrypted credentials, PostgreSQL migrations, and leased job queue. |
 | [`apps/api/openmeet_api/transports/`](../apps/api/openmeet_api/transports/) | `MeetingTransport` contracts, Recall.ai adapter, and webhook signature verification. |
 | [`apps/api/openmeet_api/features/meetings/`](../apps/api/openmeet_api/features/meetings/), [`apps/api/openmeet_api/static/meeting-agent.js`](../apps/api/openmeet_api/static/meeting-agent.js) | Meeting routes, session lifecycle, wake-word detection, live replies, summaries, and browser playback. |
-| [`apps/api/openmeet_api/features/knowledge/`](../apps/api/openmeet_api/features/knowledge/), [`apps/api/openmeet_api/features/agent/`](../apps/api/openmeet_api/features/agent/) | Document upload, isolated PDF extraction, pgvector search, answer graph, and Realtime TTS. |
+| [`apps/api/openmeet_api/features/knowledge/`](../apps/api/openmeet_api/features/knowledge/), [`apps/api/openmeet_api/features/agent/`](../apps/api/openmeet_api/features/agent/) | Document upload, isolated PDF extraction, pgvector search, answer graph, and voice. |
+| [`apps/api/openmeet_api/features/connectors/`](../apps/api/openmeet_api/features/connectors/) | Read-only lookups through Composio and Treg. |
 | [`apps/api/migrations/`](../apps/api/migrations/), [`apps/api/tests/`](../apps/api/tests/) | Database schema and backend test suite. |
-| [`apps/web/src/app/page.tsx`](../apps/web/src/app/page.tsx), [`apps/web/src/features/`](../apps/web/src/features/) | Feature-sliced Next.js dashboard views (`auth`, `meetings`, `knowledge`, `settings`). |
+| [`apps/web/src/app/page.tsx`](../apps/web/src/app/page.tsx), [`apps/web/src/features/`](../apps/web/src/features/) | Feature-sliced Next.js dashboard views (`auth`, `meetings`, `knowledge`, `connectors`, `settings`). |
 | [`apps/web/src/app/api/workspace/`](../apps/web/src/app/api/workspace/), [`apps/web/src/lib/api.ts`](../apps/web/src/lib/api.ts) | Authenticated dashboard proxy and browser API client. |
 | [`infra/`](../infra/), [`compose.yaml`](../compose.yaml), [`bin/openmeet`](../bin/openmeet) | Hybrid dev Compose stack, production Compose deployment, and operator CLI. |
 

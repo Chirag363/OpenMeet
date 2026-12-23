@@ -1,48 +1,85 @@
 const audio = document.querySelector("audio");
-const statusText = document.querySelector("#agent-status-text");
-const audioPath = `${location.pathname}/audio`;
+const find = (id) => document.getElementById(id);
 const headers = { Authorization: `Bearer ${location.hash.slice(1)}` };
 const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+const hint = find("answer").textContent;
+const labels = { listening: "Listening", thinking: "Thinking", speaking: "Speaking", silent: "Voice unavailable", ended: "Left the call" };
+const camera = document.body.dataset.view === "camera";
+let ended = false;
+let playing = null; // { id, since, stop } while a clip is audible
 
-function setState(state, label) {
-  if (document.body?.dataset) {
-    document.body.dataset.state = state;
-  }
-  if (statusText) {
-    statusText.textContent = label;
+function show(state) {
+  // The camera knows exactly when sound is playing. The shared screen goes by what the server reports.
+  const now = playing ? "speaking" : camera && state.state === "speaking" ? "thinking" : state.state;
+  const answer = state.answer || (state.question ? "…" : hint);
+  document.body.dataset.state = now;
+  find("status-text").textContent = labels[now];
+  find("question").textContent = state.question ? `“${state.question}”` : "";
+  find("answer").textContent = camera && now === "listening" ? hint : answer;
+  find("answer").classList.toggle("long", answer.length > 150);
+  find("sources").replaceChildren(...(state.sources || []).map((source) => {
+    const item = document.createElement("li");
+    item.textContent = source.page ? `${source.filename}, page ${source.page}` : source.filename;
+    return item;
+  }));
+  find("captions").replaceChildren(...(state.captions || []).map((line) => {
+    const item = document.createElement("p");
+    const speaker = document.createElement("b");
+    speaker.textContent = `${line.speaker} `;
+    item.append(speaker, line.text);
+    return item;
+  }));
+}
+
+function finish() {
+  ended = true;
+  document.body.dataset.state = "ended";
+  find("status-text").textContent = labels.ended;
+}
+
+async function watch() {
+  while (!ended) {
+    const asked = performance.now();
+    try {
+      const response = await fetch(`${location.pathname}/state`, { headers, signal: AbortSignal.timeout(5000) });
+      if ([401, 404, 410].includes(response.status)) return finish();
+      if (response.ok) {
+        const state = await response.json();
+        // "OpenMeet, stop" cancels the clip on the server. Ignore replies older than the clip itself.
+        if (playing && asked > playing.since && state.clip !== playing.id) playing.stop();
+        show(state);
+      }
+    } catch {
+      // Keep the last known screen while the connection recovers.
+    }
+    await wait(400);
   }
 }
 
-async function play(blob) {
+async function play(blob, id) {
   const url = URL.createObjectURL(blob);
-  const finished = AbortSignal.timeout(50_000);
-  setState("speaking", "Speaking");
   try {
     audio.src = url;
     return await new Promise((resolve) => {
-      const listeners = new AbortController();
-      const complete = (played) => {
-        listeners.abort();
-        resolve(played);
-      };
-      const options = { once: true, signal: listeners.signal };
-      audio.addEventListener("ended", () => complete(true), options);
-      audio.addEventListener("error", () => complete(false), options);
-      finished.addEventListener("abort", () => complete(false), options);
-      audio.play().catch(() => complete(false));
+      playing = { id, since: performance.now(), stop: () => resolve(false) };
+      const options = { once: true };
+      audio.addEventListener("ended", () => resolve(true), options);
+      audio.addEventListener("error", () => resolve(false), options);
+      AbortSignal.timeout(50_000).addEventListener("abort", () => resolve(false), options);
+      audio.play().catch(() => resolve(false));
     });
   } finally {
+    playing = null;
     audio.pause();
     audio.removeAttribute("src");
     URL.revokeObjectURL(url);
-    setState("listening", "Listening");
   }
 }
 
 async function acknowledge(clipId, played) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      const result = await fetch(`${audioPath}/${encodeURIComponent(clipId)}`, {
+      const result = await fetch(`${location.pathname}/audio/${encodeURIComponent(clipId)}`, {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify({ played }),
@@ -56,19 +93,14 @@ async function acknowledge(clipId, played) {
   }
 }
 
-async function deliverAudio() {
-  if (!location.hash) return;
-  setState("listening", "Listening");
-  while (true) {
+async function speak() {
+  while (!ended) {
     try {
-      const response = await fetch(audioPath, { headers, signal: AbortSignal.timeout(5000) });
-      if ([401, 404, 410].includes(response.status)) {
-        setState("ended", "Session ended");
-        return;
-      }
+      const response = await fetch(`${location.pathname}/audio`, { headers, signal: AbortSignal.timeout(5000) });
+      if ([401, 404, 410].includes(response.status)) return finish();
       if (response.status === 200) {
         const clipId = response.headers.get("OpenMeet-Clip-Id");
-        const played = await play(await response.blob());
+        const played = await play(await response.blob(), clipId);
         if (clipId) await acknowledge(clipId, played);
       }
     } catch {
@@ -78,4 +110,7 @@ async function deliverAudio() {
   }
 }
 
-void deliverAudio();
+if (location.hash) {
+  void watch();
+  if (camera) void speak();
+}

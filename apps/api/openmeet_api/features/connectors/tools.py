@@ -1,0 +1,181 @@
+"""Outside tools the assistant can look things up with: Composio for connected apps, Treg for web search.
+
+Everything here is read-only. Actions that change something need an approval step that does not exist yet, so
+Composio sessions are created with only read-only tools, and Composio enforces that on its side.
+"""
+
+import json
+
+import httpx
+
+from openmeet_api.core.ai import explain
+from openmeet_api.core.credentials import CredentialStore
+
+
+COMPOSIO = "https://backend.composio.dev/api/v3.1"
+COMPOSIO_USER = "openmeet"  # One workspace, so one Composio user owns the connected accounts.
+TREG_SEARCH = "https://treg.to/call/treg.web.search"
+MAX_RESULT = 6000
+APPS = {
+    "gmail": "Gmail", "googlecalendar": "Google Calendar", "googledrive": "Google Drive", "slack": "Slack",
+    "notion": "Notion", "github": "GitHub", "linear": "Linear", "jira": "Jira",
+}
+
+
+def _function(name: str, description: str, properties: dict) -> dict:
+    return {"type": "function", "function": {"name": name, "description": description, "parameters": {
+        "type": "object", "properties": properties, "required": list(properties),
+    }}}
+
+
+WEB_SEARCH = _function(
+    "web_search", "Search the live web for current facts or news.", {"query": {"type": "string"}})
+FIND_APP_TOOLS = _function(
+    "find_app_tools", "Find a read-only tool in the connected apps for one task. Call this before use_app_tool.",
+    {"task": {"type": "string", "description": "For example: find today's emails about the launch"}})
+USE_APP_TOOL = _function(
+    "use_app_tool", "Run a tool returned by find_app_tools.",
+    {"name": {"type": "string"},
+     "arguments_json": {"type": "string", "description": "A JSON object matching the tool's input schema"}})
+
+
+class Connectors:
+    def __init__(self, client: httpx.AsyncClient, keys: CredentialStore):
+        self.client = client
+        self.keys = keys
+        self._session: tuple[tuple, str] | None = None
+
+    @property
+    def apps(self) -> list[str]:
+        return [app for app in self.keys.saved.composio_apps.split(",") if app in APPS]
+
+    def available(self, *, in_meeting: bool) -> dict[str, bool]:
+        saved = self.keys.saved
+        return {
+            "treg": bool(saved.treg_key) and (saved.treg_in_meetings or not in_meeting),
+            "composio": bool(saved.composio_key and self.apps) and (saved.composio_in_meetings or not in_meeting),
+        }
+
+    async def _composio(self, method: str, path: str, **options) -> dict:
+        response = await self.client.request(
+            method, f"{COMPOSIO}{path}", headers={"x-api-key": self.keys.saved.composio_key}, timeout=20, **options)
+        response.raise_for_status()
+        return response.json()
+
+    async def session(self) -> str:
+        key = (self.keys.saved.composio_key, *self.apps)
+        if self._session is None or self._session[0] != key:
+            created = await self._composio("POST", "/tool_router/session", json={
+                "user_id": COMPOSIO_USER,
+                "toolkits": {"enable": self.apps},
+                "tags": {"enable": ["readOnlyHint"], "disable": ["createHint", "updateHint", "destructiveHint"]},
+                "manage_connections": {"enable": False},
+                "workbench": {"enable": False},
+                "proxy_execute": {"enable": False},
+                # An email or document may try to give the assistant orders. Composio screens each result for that.
+                "hooks": [{"type": "after_execute", "id": "injection", "applies_to": "all",
+                           "handler": {"type": "prompt_injection_check", "action": "block"}}],
+            })
+            self._session = (key, created["session_id"])
+        return self._session[1]
+
+    async def connected(self) -> dict[str, bool]:
+        """Which of the chosen apps have an account linked."""
+        if not self.apps:
+            return {}
+        listed = await self._composio(
+            "GET", f"/tool_router/session/{await self.session()}/toolkits", params={"limit": 50})
+        active = {item["slug"] for item in listed["items"]
+                  if (item.get("connected_account") or {}).get("status") == "ACTIVE" or item.get("is_no_auth")}
+        return {app: app in active for app in self.apps}
+
+    async def link(self, app: str, callback_url: str) -> str:
+        result = await self._composio(
+            "POST", f"/tool_router/session/{await self.session()}/link",
+            json={"toolkit": app, "callback_url": callback_url})
+        return result["redirect_url"]
+
+    async def check(self, provider: str, key: str) -> None:
+        if provider == "treg":
+            await self._search("OpenMeet", key)
+            return
+        response = await self.client.get(
+            f"{COMPOSIO}/toolkits", params={"limit": 1}, headers={"x-api-key": key}, timeout=15)
+        response.raise_for_status()
+
+    async def _search(self, query: str, key: str) -> list:
+        response = await self.client.post(
+            TREG_SEARCH, headers={"X-Treg-Token": key, "X-Treg-Route-Max-Cost": "0.01"},
+            json={"q": query[:400], "limit": 5, "contents": True}, timeout=20)
+        response.raise_for_status()
+        return (response.json().get("output") or {}).get("results") or []
+
+    async def _schema(self, slug: str, found: dict) -> dict:
+        if found.get("hasFullSchema", True) and found.get("input_schema"):
+            return found["input_schema"]
+        return (await self._composio("GET", f"/tools/{slug}")).get("input_parameters", {})
+
+
+class Toolbox:
+    """The tools for one answer. It only runs app tools that it has itself looked up."""
+
+    def __init__(self, connectors: Connectors, *, in_meeting: bool):
+        self.connectors = connectors
+        available = connectors.available(in_meeting=in_meeting)
+        self.definitions = [WEB_SEARCH] * available["treg"] + [FIND_APP_TOOLS, USE_APP_TOOL] * available["composio"]
+        self.found: dict[str, str] = {}
+        self.used: list[str] = []  # Shown to people as the source of the answer.
+
+    async def run(self, name: str, arguments: str) -> str:
+        allowed = {item["function"]["name"] for item in self.definitions}
+        try:
+            values = json.loads(arguments or "{}")
+            if name not in allowed or not isinstance(values, dict):
+                raise ValueError("That tool is not available")
+            result = await getattr(self, f"_{name}")(**values)
+        except TypeError:
+            result = {"error": "Wrong arguments for this tool"}
+        except Exception as error:  # The model reads the reason and can recover or say so.
+            result = {"error": explain(error)}
+        return json.dumps(result, ensure_ascii=False, default=str)[:MAX_RESULT]
+
+    def _use(self, label: str) -> None:
+        if label not in self.used:
+            self.used.append(label)
+
+    async def _web_search(self, query: str) -> list:
+        results = await self.connectors._search(query, self.connectors.keys.saved.treg_key)
+        self._use("Web search")
+        return results
+
+    async def _find_app_tools(self, task: str) -> list | dict:
+        session = await self.connectors.session()
+        found = await self.connectors._composio(
+            "POST", f"/tool_router/session/{session}/search", json={"queries": [{"use_case": task[:500]}]})
+        missing = [item["toolkit"] for item in found.get("toolkit_connection_statuses", [])
+                   if not item["has_active_connection"]]
+        schemas = found.get("tool_schemas", {})
+        primary = [slug for item in found.get("results", []) for slug in item.get("primary_tool_slugs", [])]
+        tools = []
+        for slug in [slug for slug in primary if slug in schemas][:3]:
+            item = schemas[slug]
+            if item["toolkit"] in missing or item["toolkit"] not in self.connectors.apps:
+                continue
+            self.found[slug] = item["toolkit"]
+            tools.append({"name": slug, "description": item.get("description", "")[:300],
+                          "input_schema": await self.connectors._schema(slug, item)})
+        if not tools:
+            return {"error": "No connected app can do this", "accounts_not_connected": missing}
+        return {"today": found.get("time_info", {}).get("current_time_utc"), "tools": tools}
+
+    async def _use_app_tool(self, name: str, arguments_json: str) -> dict:
+        if name not in self.found:
+            raise ValueError("Look the tool up with find_app_tools first")
+        arguments = json.loads(arguments_json or "{}")
+        session = await self.connectors.session()
+        result = await self.connectors._composio(
+            "POST", f"/tool_router/session/{session}/execute", json={"tool_slug": name, "arguments": arguments})
+        if result.get("result_type") != "completed":
+            return {"error": result.get("error") or result.get("message") or "The app did not complete the request"}
+        self._use(APPS[self.found[name]])
+        return result["data"]

@@ -1,25 +1,27 @@
 import asyncio
-import html
 import json
 import secrets
+import time
 from dataclasses import asdict
-from pathlib import Path
 from typing import Annotated
-from urllib.parse import quote
 from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
+from openmeet_api.core.ai import PROVIDERS, Endpoint, complete, explain
 from openmeet_api.core.config import TransportSettings
 from openmeet_api.core.credentials import CredentialStore, ProviderKeys
-from openmeet_api.features.knowledge.embeddings import EMBEDDING_MODEL
+from openmeet_api.features.agent.speech import synthesize
+from openmeet_api.features.knowledge.embeddings import embed
+from openmeet_api.features.meetings.conversation import asks_to_stop
 from openmeet_api.features.meetings.links import identify_platform
+from openmeet_api.features.meetings.replies import trace
+from openmeet_api.features.meetings.screens import STATIC
 from openmeet_api.features.meetings.session import ActiveSessionError, Clip, Session, TransportProbe
-from openmeet_api.transports.base import Status, TransportError
+from openmeet_api.transports.base import Status, TransportError, Utterance
 from openmeet_api.transports.recall.client import RecallTransport
 from openmeet_api.transports.recall.events import parse_event, verify_delivery
 
@@ -27,9 +29,7 @@ from openmeet_api.transports.recall.events import parse_event, verify_delivery
 router = APIRouter(prefix="/transport")
 bearer = HTTPBearer(auto_error=False)
 security = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
-static_dir = Path(__file__).resolve().parents[2] / "static"
-script_path = static_dir / "meeting-agent.js"
-style_path = static_dir / "meeting-agent.css"
+INVALID_SETTINGS = "Check the provider keys, models, Recall region, and signing secret"
 
 
 class StartMeeting(BaseModel):
@@ -68,12 +68,30 @@ def credentials_store(request: Request) -> CredentialStore:
     return request.app.state.credentials
 
 
-def provider_status(keys: CredentialStore) -> dict:
+def settings_status(request: Request) -> dict:
+    keys = credentials_store(request)
+    ai = keys.ai
     return {
         "recall_configured": bool(keys.recall_api_key and keys.webhook_key),
-        "openai_configured": bool(keys.openai_key),
         "recall_region": keys.recall_region,
         "can_save": keys.cipher is not None,
+        "database_configured": request.app.state.db is not None,
+        "knowledge_available": request.app.state.knowledge is not None,
+        "ai_configured": ai is not None,
+        "speech_configured": bool(ai and ai.speech),
+        "embedding_configured": keys.embedding is not None,
+        "ai": {
+            job: endpoint and {"provider": endpoint.provider, "model": endpoint.model}
+            for job, endpoint in (("chat", ai and ai.chat), ("speech", ai and ai.speech), ("embedding", keys.embedding))
+        },
+        "choices": keys.saved.model_dump(include={
+            "chat_provider", "chat_model", "speech_provider", "embedding_provider", "custom_base_url", "wake_names",
+        }),
+        "providers": [
+            {"id": name, "label": item.label, "configured": keys.has_provider(name),
+             "chat": item.chat, "speech": item.speech, "embedding": item.embedding}
+            for name, item in PROVIDERS.items()
+        ],
     }
 
 
@@ -125,6 +143,8 @@ def snapshot(session: Session) -> dict:
         "answer": session.answer,
         "answer_status": session.answer_status,
         "answer_sources": session.answer_sources,
+        "answer_ms": session.answer_ms,
+        "sharing": session.sharing,
         "transcript": [
             asdict(utterance) for utterance in sorted(session.utterances, key=lambda utterance: utterance.start_seconds)
         ],
@@ -134,10 +154,7 @@ def snapshot(session: Session) -> dict:
 @router.get("/settings", dependencies=[Depends(admin)])
 async def read_settings(request: Request, response: Response) -> dict:
     response.headers.update(security)
-    return provider_status(credentials_store(request)) | {
-        "database_configured": request.app.state.db is not None,
-        "knowledge_available": request.app.state.knowledge is not None,
-    }
+    return settings_status(request)
 
 
 @router.put("/settings")
@@ -145,15 +162,17 @@ async def save_settings(
     request: Request, response: Response, probe: Annotated[TransportProbe, Depends(admin)],
 ) -> dict:
     keys = credentials_store(request)
-    body = await bounded_body(request, 4096)
+    body = await bounded_body(request, 8192)
     try:
         values = ProviderKeys.model_validate_json(body)
     except ValueError:
-        raise HTTPException(422, "Check the provider keys, Recall region, and signing secret") from None
+        raise HTTPException(422, INVALID_SETTINGS) from None
     if any(not session.status.terminal for session in probe.sessions.values()):
         raise HTTPException(409, "End the active meeting before replacing provider keys")
     try:
         keys.save(values)
+    except ValidationError:
+        raise HTTPException(422, INVALID_SETTINGS) from None
     except ValueError as error:
         raise HTTPException(409, str(error)) from None
     except OSError:
@@ -162,38 +181,126 @@ async def save_settings(
         request.app.state.http, region=keys.recall_region, api_key=keys.recall_api_key,
     )
     response.headers.update(security)
-    return provider_status(keys) | {
-        "database_configured": request.app.state.db is not None,
-        "knowledge_available": request.app.state.knowledge is not None,
-    }
+    return settings_status(request)
+
+
+async def check_public_url(request: Request) -> None:
+    """Fetch our own script through the public URL, the same path the bot's browser takes."""
+    client, url = request.app.state.http, request.app.state.settings.public_url
+    script = f"{url}/transport/agent.js"
+    try:
+        try:
+            result = await client.get(script, timeout=10)
+        except httpx.ConnectError:
+            # A local DNS server can lag behind a new tunnel address that Recall already sees. Ask a public one.
+            host = httpx.URL(url).host
+            found = await client.get(
+                "https://1.1.1.1/dns-query", params={"name": host, "type": "A"},
+                headers={"Accept": "application/dns-json"}, timeout=5)
+            address = next(item["data"] for item in found.json().get("Answer", []) if item["type"] == 1)
+            result = await client.get(
+                httpx.URL(script).copy_with(host=address), headers={"Host": host},
+                extensions={"sni_hostname": host}, timeout=10)
+    except (httpx.RequestError, StopIteration, ValueError, KeyError):
+        raise ValueError(f"{url} is not reachable. Start your tunnel and update OPENMEET_PUBLIC_URL.") from None
+    if result.content != (STATIC / "meeting-agent.js").read_bytes():
+        raise ValueError(f"{url} does not lead to this OpenMeet server. Update OPENMEET_PUBLIC_URL to your tunnel URL.")
+
+
+async def check_recall(client: httpx.AsyncClient, region: str, key: str) -> None:
+    result = await client.get(
+        f"https://{region}.recall.ai/api/v1/bot/", headers={"Authorization": f"Token {key}"}, timeout=8,
+    )
+    result.raise_for_status()
+
+
+async def check_chat(client: httpx.AsyncClient, endpoint: Endpoint) -> None:
+    await complete(client, endpoint, "Reply with one word.", "Say ready.", max_tokens=1000, timeout=20)
+
+
+async def check_speech(client: httpx.AsyncClient, endpoint: Endpoint) -> None:
+    if endpoint.provider != "gemini":
+        await synthesize(client, endpoint, "Ready.")
+        return
+    # Look the model up instead of speaking: the free tier allows about 10 voice requests a day.
+    result = await client.get(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{endpoint.model}",
+        headers={"x-goog-api-key": endpoint.key}, timeout=8,
+    )
+    result.raise_for_status()
+
+
+class KeyTest(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True, str_strip_whitespace=True)
+    provider: Annotated[str, StringConstraints(max_length=20)]
+    key: Annotated[str, StringConstraints(max_length=512, pattern=r"^[!-~]*$")] = Field(default="", repr=False)
+    model: Annotated[str, StringConstraints(max_length=120, pattern=r"^[!-~]*$")] = ""
+    base_url: Annotated[str, StringConstraints(max_length=300)] = ""
+    region: str = ""
+
+
+@router.post("/settings/test", dependencies=[Depends(admin)])
+async def test_key(request: Request, response: Response) -> dict:
+    """Try one key without saving it. A blank key tests the saved one."""
+    response.headers.update(security)
+    try:
+        body = KeyTest.model_validate_json(await bounded_body(request, 4096))
+        # Reuse the save rules, so the region and custom URL are validated the same way.
+        values = ProviderKeys(recall_region=body.region, custom_base_url=body.base_url)
+    except ValueError:
+        raise HTTPException(422, INVALID_SETTINGS) from None
+    keys, client = credentials_store(request), request.app.state.http
+    start = time.monotonic()
+    try:
+        if body.provider == "recall":
+            key = body.key or keys.recall_api_key
+            if not key:
+                raise ValueError("Enter a key to test")
+            await check_recall(client, values.recall_region or keys.recall_region, key)
+        elif body.provider in ("composio", "treg"):
+            key = body.key or getattr(keys.saved, f"{body.provider}_key")
+            if not key:
+                raise ValueError("Enter a key to test")
+            await request.app.state.connectors.check(body.provider, key)
+        elif provider := PROVIDERS.get(body.provider):
+            key = body.key or keys.ai_key(body.provider)
+            url = provider.base_url or values.custom_base_url
+            model = body.model or provider.chat
+            if body.provider == "custom" and not (url and model):
+                raise ValueError("Enter the base URL and model first")
+            if body.provider != "custom" and not key:
+                raise ValueError("Enter a key to test")
+            await check_chat(client, Endpoint(body.provider, model, key, url))
+        else:
+            raise ValueError("Unknown provider")
+    except Exception as error:
+        return {"ok": False, "detail": explain(error)}
+    return {"ok": True, "detail": f"Works. Replied in {time.monotonic() - start:.1f}s"}
 
 
 @router.post("/settings/check", dependencies=[Depends(admin)])
 async def check_settings(request: Request, response: Response) -> dict:
     keys = credentials_store(request)
     client = request.app.state.http
+    ai = keys.ai
+    if not keys.recall_api_key or ai is None:
+        raise HTTPException(409, "Set up Recall and an AI provider before checking connections")
 
-    async def check(url: str, authorization: str) -> bool:
-        try:
-            result = await client.get(url, headers={"Authorization": authorization}, timeout=8)
-            return result.is_success
-        except httpx.RequestError:
-            return False
-
-    if not keys.recall_api_key or not keys.openai_key:
-        raise HTTPException(409, "Set up both providers before checking connections")
-    chat = quote(request.app.state.chat_model, safe="")
-    speech = quote(request.app.state.speech_model, safe="")
-    openai_auth = f"Bearer {keys.openai_key}"
+    # Real requests where they are cheap, so a pass means the feature works.
     checks = {
-        "recall": check(f"https://{keys.recall_region}.recall.ai/api/v1/bot/", f"Token {keys.recall_api_key}"),
-        "text_model": check(f"https://api.openai.com/v1/models/{chat}", openai_auth),
-        "speech_model": check(f"https://api.openai.com/v1/models/{speech}", openai_auth),
+        "public_url": check_public_url(request),
+        "recall": check_recall(client, keys.recall_region, keys.recall_api_key),
+        "text_model": check_chat(client, ai.chat),
     }
-    if request.app.state.knowledge:
-        checks["embedding_model"] = check(f"https://api.openai.com/v1/models/{EMBEDDING_MODEL}", openai_auth)
+    if ai.speech:
+        checks["speech_model"] = check_speech(client, ai.speech)
+    if request.app.state.knowledge and ai.embedding:
+        checks["embedding_model"] = embed(client, ai.embedding, ["ready"])
+    results = dict(zip(checks, await asyncio.gather(*checks.values(), return_exceptions=True), strict=True))
     response.headers.update(security)
-    return dict(zip(checks, await asyncio.gather(*checks.values()), strict=True))
+    return {name: not isinstance(result, Exception) for name, result in results.items()} | {
+        "errors": {name: explain(result) for name, result in results.items() if isinstance(result, Exception)},
+    }
 
 
 @router.get("/sessions")
@@ -213,7 +320,7 @@ async def start(
     probe: Annotated[TransportProbe, Depends(admin)],
 ) -> dict:
     response.headers.update(security)
-    if not provider_status(credentials_store(request))["recall_configured"]:
+    if not (credentials_store(request).recall_api_key and credentials_store(request).webhook_key):
         raise HTTPException(409, "Set up Recall before joining a meeting")
     try:
         platform = identify_platform(body.meeting_url)
@@ -225,8 +332,14 @@ async def start(
         knowledge = request.app.state.knowledge
         if knowledge is None:
             raise HTTPException(409, "Knowledge bases are disabled")
-        if not credentials_store(request).openai_key:
-            raise HTTPException(409, "Set up OpenAI before using a knowledge base")
+        if credentials_store(request).embedding is None:
+            raise HTTPException(409, "Set up an OpenAI or Gemini key before using a knowledge base")
+    if request.app.state.transport_override is None:
+        # A wrong public URL makes the bot show someone else's page and hear nothing, so stop before joining.
+        try:
+            await check_public_url(request)
+        except ValueError as error:
+            raise HTTPException(409, f"Recall cannot reach OpenMeet. {error}") from None
     try:
         return snapshot(await probe.start(session_id, body.meeting_url, platform, body.bot_name, body.knowledge_id))
     except ActiveSessionError as error:
@@ -296,6 +409,28 @@ async def stop(
     return snapshot(session)
 
 
+@router.post("/sessions/{session_id}/share")
+@router.delete("/sessions/{session_id}/share")
+async def share_screen(
+    session_id: UUID, request: Request, response: Response, probe: Annotated[TransportProbe, Depends(admin)],
+) -> dict:
+    response.headers.update(security)
+    session = await get_session(probe, session_id)
+    if session.status != Status.LISTENING or session.bot_id is None:
+        raise HTTPException(409, "Wait until the bot is listening in the call")
+    share = request.method == "POST"
+    try:
+        if share:
+            await probe.transport.start_screenshare(
+                session.bot_id, f"{probe.public_url}/transport/stage/{session.id}#{session.stage_token}")
+        else:
+            await probe.transport.stop_screenshare(session.bot_id)
+    except TransportError:
+        raise HTTPException(502, "Recall could not change screen sharing. Check that the host allows it.") from None
+    session.sharing = share
+    return snapshot(session)
+
+
 @router.post("/sessions/{session_id}/recover")
 async def recover(
     session_id: UUID, request: Request, response: Response, probe: Annotated[TransportProbe, Depends(admin)],
@@ -308,7 +443,7 @@ async def recover(
             raise HTTPException(502, "Recall could not confirm the bot status") from None
         if updated is None:
             raise HTTPException(409, "Recall has yet to report a matching bot and status")
-        request.app.state.replies.update(updated, credentials_store(request).openai_key)
+        request.app.state.replies.update(updated, credentials_store(request).ai)
     response.headers.update(security)
     return snapshot(session)
 
@@ -378,73 +513,11 @@ async def ingest(stream: str, request: Request) -> Response:
     if event is not None:
         session = await probe.receive(event)
         if session is not None:
-            request.app.state.replies.update(session, keys.openai_key)
+            replies = request.app.state.replies
+            if isinstance(event.content, Utterance) and asks_to_stop(event.content, session.names, session.talking_with):
+                await replies.stop(session)
+            replies.update(session, keys.ai)
     return Response(status_code=204)
-
-
-@router.get("/agent.js", include_in_schema=False)
-async def agent_script() -> FileResponse:
-    return FileResponse(script_path, media_type="text/javascript", headers=security)
-
-
-@router.get("/agent.css", include_in_schema=False)
-async def agent_style() -> FileResponse:
-    return FileResponse(style_path, media_type="text/css", headers=security)
-
-
-@router.get("/agent/{session_id}", include_in_schema=False)
-async def agent_page(session_id: UUID, request: Request) -> HTMLResponse:
-    _, probe = configured(request)
-    session = await get_session(probe, session_id)
-    title = html.escape(session.name)
-    bars = "".join('<span class="bar"></span>' for _ in range(18))
-    return HTMLResponse(
-        f"""<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{title} · OpenMeet</title>
-<link rel="stylesheet" href="/transport/agent.css">
-</head>
-<body data-state="listening">
-<div class="backdrop" aria-hidden="true"></div>
-<div class="grid-overlay" aria-hidden="true"></div>
-<main class="stage">
-<div class="mark" aria-hidden="true">
-<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-<defs>
-<linearGradient id="om-ag" x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
-<stop stop-color="#13EF95"/>
-<stop offset="1" stop-color="#149AFB"/>
-</linearGradient>
-</defs>
-<rect x="4" y="13" width="3" height="6" rx="1.5" fill="url(#om-ag)"/>
-<rect x="9.25" y="9" width="3" height="14" rx="1.5" fill="url(#om-ag)"/>
-<rect x="14.5" y="5" width="3" height="22" rx="1.5" fill="url(#om-ag)"/>
-<rect x="19.75" y="10" width="3" height="12" rx="1.5" fill="url(#om-ag)"/>
-<rect x="25" y="13.5" width="3" height="5" rx="1.5" fill="url(#om-ag)"/>
-</svg>
-</div>
-<div class="identity">
-<h1>{title}</h1>
-<p class="subtitle">AI meeting assistant · synthesized voice</p>
-</div>
-<div class="status-pill" role="status" aria-live="polite">
-<span class="dot" aria-hidden="true"></span>
-<span id="agent-status-text">Listening</span>
-</div>
-<div class="waveform" aria-hidden="true">{bars}</div>
-<audio></audio>
-</main>
-<script src="/transport/agent.js" defer></script>
-</body>
-</html>""",
-        headers={
-            **security,
-            "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; media-src blob:; frame-ancestors 'none'; base-uri 'none'",
-        },
-    )
 
 
 @router.get("/agent/{session_id}/audio", include_in_schema=False)
@@ -453,7 +526,7 @@ async def agent_audio(request: Request, session: Annotated[Session, Depends(agen
         return Response(status_code=410, headers=security)
     delivery = session.take_clip()
     if delivery is None:
-        request.app.state.replies.update(session, credentials_store(request).openai_key)
+        request.app.state.replies.update(session, credentials_store(request).ai)
         return Response(status_code=204, headers=security)
     clip_id, data, media_type = delivery
     return Response(data, media_type=media_type, headers={**security, "OpenMeet-Clip-Id": str(clip_id)})
@@ -465,4 +538,5 @@ async def acknowledge_audio(
 ) -> Response:
     if session.clip and session.clip.id == clip_id and session.clip.status == "delivered":
         session.clip.status = "played" if result.played else "failed"
+        trace("playback", session, session.clip.question_id, played=result.played)
     return Response(status_code=204, headers=security)

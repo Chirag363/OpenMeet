@@ -28,6 +28,9 @@ export type Session = SessionItem & {
   answer: string | null;
   answer_status: string | null;
   answer_sources: Source[];
+  /** From hearing the question to having audio ready. */
+  answer_ms: number | null;
+  sharing: boolean;
   knowledge_id: string | null;
   summary?: Summary | null;
   summary_status?: string | null;
@@ -54,6 +57,7 @@ const labels: Record<string, string> = {
   pending: "Waiting to answer",
   interrupted: "Answer interrupted",
   cancelled: "Cancelled",
+  stopped: "Stopped on request",
   queued: "Voice queued",
   delivered: "Sent to playback agent",
   played: "Playback agent confirmed",
@@ -77,11 +81,11 @@ export const nameForTime = (seconds: number) => {
     : `${minutes}:${secs}`;
 };
 
-export function replyLabel(session: Session, openaiConfigured: boolean) {
+export function replyLabel(session: Session, aiConfigured: boolean) {
   const status = session.answer_status;
   if (status === "interrupted") return label(status);
-  if (!openaiConfigured && (status === "pending" || !status)) {
-    return "Set up OpenAI to answer questions";
+  if (!aiConfigured && (status === "pending" || !status)) {
+    return "Set up an AI provider to answer questions";
   }
   if (status === "pending") return label(status);
   if (session.playback === "failed") return "Playback failed";

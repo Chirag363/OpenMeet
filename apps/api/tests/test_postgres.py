@@ -67,7 +67,8 @@ def test_postgres_archive_restart_and_vector_worker(db, monkeypatch, tmp_path):
             assert job["kind"] == "index_document"
             await process(db, client, job)
             assert await knowledge.ready(base["id"])
-            results = await knowledge.search(base["id"], vector)
+            results = await knowledge.search(base["id"], vector, "text-embedding-3-small")
+            assert await knowledge.search(base["id"], vector, "gemini-embedding-2") == []
             assert results[0]["text"] == "Ship Friday."
 
             probe = TransportProbe(Provider(), "https://openmeet.example", store)
@@ -78,6 +79,13 @@ def test_postgres_archive_restart_and_vector_worker(db, monkeypatch, tmp_path):
             turn = MeetingEvent("turn-1", meeting.bot_id, meeting.id, Utterance(1, "Sam", "Ship Friday.", 2, 3))
             assert await recovered.receive(turn)
             assert await recovered.receive(turn) is None
+            # An unanswered greeting makes way for the question that follows it.
+            for delivery, text, at in (("greet", "hello open mate", 5), ("ask", "what did we decide", 8)):
+                assert await recovered.receive(MeetingEvent(
+                    delivery, meeting.bot_id, meeting.id, Utterance(1, "Sam", text, at, None)))
+            async with db.transaction() as conn:
+                rows = await (await conn.execute("SELECT delivery_id, state FROM meeting_questions")).fetchall()
+            assert {row["delivery_id"]: row["state"] for row in rows} == {"greet": "interrupted", "ask": "pending"}
             assert await knowledge.delete_base(base["id"]) is None
             ended = MeetingEvent(
                 "call-ended", meeting.bot_id, meeting.id, StatusChange(Status.ENDED, datetime.now(timezone.utc), None),
@@ -89,9 +97,9 @@ def test_postgres_archive_restart_and_vector_worker(db, monkeypatch, tmp_path):
             assert job["kind"] == "summary"
             await process(db, client, job)
             assert (await store.archive(meeting.id))["summary"] == summary
-            assert len(await store.transcript(meeting.id)) == 1
+            assert len(await store.transcript(meeting.id)) == 3
             assert await knowledge.delete_document(base["id"], document["id"])
-            assert await knowledge.search(base["id"], vector) == []
+            assert await knowledge.search(base["id"], vector, "text-embedding-3-small") == []
             assert await store.delete(meeting.id)
             assert await store.archive(meeting.id) is None
 

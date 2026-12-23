@@ -13,7 +13,8 @@ from fastapi.testclient import TestClient
 
 from openmeet_api.core.config import TransportSettings
 from openmeet_api.features.agent import speech
-from openmeet_api.features.agent.answer import build_answer_graph, openai_answer_graph
+from openmeet_api.core.ai import Endpoint
+from openmeet_api.features.agent.answer import answer_graph, build_answer_graph
 from openmeet_api.features.agent.speech import to_wav
 from openmeet_api.features.meetings.replies import LiveReplies
 from openmeet_api.main import create_app
@@ -48,6 +49,12 @@ class FakeTransport:
 
     async def leave(self, bot_id):
         self.leaves.append(bot_id)
+
+    async def start_screenshare(self, bot_id, url):
+        self.shared = url
+
+    async def stop_screenshare(self, bot_id):
+        self.shared = None
 
     async def recover(self, session_id, bot_id):
         return None
@@ -167,6 +174,55 @@ def test_meeting_flow_from_admission_to_playback_and_leave():
         assert client.get(path, headers=OPERATOR).json()["status"] == "ended"
 
 
+def test_stop_cancels_audio_and_the_shared_screen_is_read_only():
+    async def answer(ai, evidence):
+        return "The release is Friday. [S9]"
+
+    async def speak(ai, text):
+        return to_wav(b"\0\0" * 16)
+
+    provider, session_id = FakeTransport(), uuid4()
+    path = f"/transport/sessions/{session_id}"
+    app = create_app(replace(SETTINGS, ai_keys={"openai": "key"}), provider, replies=LiveReplies(answer, speak))
+
+    def say(client, delivery, text, at):
+        event = transcript(session_id, provider.id, "Sam", text, at)
+        assert send_event(client, "transcript", delivery, event).status_code == 204
+
+    with TestClient(app) as client:
+        client.put(path, json=MEET, headers=OPERATOR)
+        assert client.post(f"{path}/share", headers=OPERATOR).status_code == 409
+        send_event(client, "lifecycle", "on", lifecycle("in_call_recording", session_id, provider.id, 3))
+        assert client.post(f"{path}/share", headers=OPERATOR).json()["sharing"] is True
+        page, token = provider.shared.split("#")
+        page = page.removeprefix(SETTINGS.public_url)
+        stage = {"Authorization": f"Bearer {token}"}
+        agent = {"Authorization": f"Bearer {provider.joins[0].agent_url.split('#')[1]}"}
+        assert client.get(page).status_code == 200
+        assert client.get(f"{page}/state").status_code == 401
+        assert client.get(f"/transport/agent/{session_id}/audio", headers=stage).status_code == 401
+
+        say(client, "q1", "OpenMeet, when is the release?", 5)
+        deadline = time.monotonic() + 2
+        while client.get(path, headers=OPERATOR).json()["answer_status"] != "ready" and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert client.get(f"/transport/agent/{session_id}/audio", headers=agent).status_code == 200
+        state = client.get(f"{page}/state", headers=stage).json()
+        assert (state["state"], state["answer"]) == ("speaking", "The release is Friday.")
+        assert state["clip"] and state["captions"][-1]["text"] == "OpenMeet, when is the release?"
+
+        say(client, "s1", "stop", 8)
+        state = client.get(f"/transport/agent/{session_id}/state", headers=agent).json()
+        assert (state["state"], state["clip"]) == ("listening", None)
+        snapshot = client.get(path, headers=OPERATOR).json()
+        assert (snapshot["answer_status"], snapshot["playback"]) == ("stopped", "cancelled")
+
+        assert client.delete(f"{path}/share", headers=OPERATOR).json()["sharing"] is False
+        assert provider.shared is None
+        assert client.get("/transport/archivo.woff2").headers["content-type"] == "font/woff2"
+        assert client.get("/transport/secrets.txt").status_code == 404
+
+
 def test_uncertain_join_waits_for_provider_and_preserves_denial():
     provider = FakeTransport()
     provider.uncertain = True
@@ -261,10 +317,11 @@ def test_provider_keys_are_encrypted_and_survive_restart(tmp_path):
         assert invalid.status_code == 422
         assert "invalid-secret" not in invalid.text
         saved = client.put("/transport/settings", headers=OPERATOR, json=values)
-        assert saved.json() == {
-            "recall_configured": True, "openai_configured": True, "recall_region": "eu-central-1", "can_save": True,
+        assert saved.json().items() >= {
+            "recall_configured": True, "ai_configured": True, "recall_region": "eu-central-1", "can_save": True,
             "database_configured": False, "knowledge_available": False,
-        }
+        }.items()
+        assert all(value not in saved.text for name, value in values.items() if name != "recall_region")
         assert all(value.encode() not in path.read_bytes() for value in values.values())
     with TestClient(create_app(settings, credential_path=path)) as client:
         assert client.get("/transport/settings", headers=OPERATOR).json() == saved.json()
@@ -283,14 +340,14 @@ def test_addressed_question_runs_graph_and_sends_spoken_answer():
     graph = build_answer_graph(ask)
 
     async def answer(key, evidence):
-        assert key == "operator-model-key"
+        assert key.chat.key == "operator-model-key"
         return (await graph.ainvoke(evidence))["answer"]
 
     async def speak(key, text):
-        assert key == "operator-model-key" and text == "The release is Friday."
+        assert key.speech.key == "operator-model-key" and text == "The release is Friday."
         return to_wav(b"\0\0" * 16)
 
-    app = create_app(replace(SETTINGS, openai_key="operator-model-key"), provider, replies=LiveReplies(answer, speak))
+    app = create_app(replace(SETTINGS, ai_keys={"openai": "operator-model-key"}), provider, replies=LiveReplies(answer, speak))
     with TestClient(app) as client:
         assert client.put(path, json=MEET, headers=OPERATOR).status_code == 202
         joined = lifecycle("in_call_recording", session_id, provider.id, 3)
@@ -342,7 +399,9 @@ def test_realtime_voice_consumes_audio_frames(monkeypatch):
         return Socket()
 
     monkeypatch.setattr(speech, "connect", connect)
-    audio = asyncio.run(speech.synthesize("example-key", "gpt-realtime-2.1-mini", "Release Friday."))
+    audio = asyncio.run(speech.synthesize(
+        None, Endpoint("openai", "gpt-realtime-2.1-mini", "example-key"), "Release Friday.",
+    ))
     assert audio == to_wav(b"\0\0")
     assert sent[0]["response"]["input"][0]["content"][0]["text"] == "Release Friday."
 
@@ -359,7 +418,8 @@ def test_openai_model_adapter_sends_grounded_prompt():
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(complete)) as client:
-            graph = openai_answer_graph(client, "workspace-test-key", "gpt-5.4-mini")
+            graph = answer_graph(client, Endpoint(
+                "openai", "gpt-5.4-mini", "workspace-test-key", "https://api.openai.com/v1"))
             return await graph.ainvoke({
                 "question": "When is the release?",
                 "transcript": [Utterance(3, "Sam", "Release Friday.", 1.0, 2.0)],
@@ -378,7 +438,7 @@ def test_recall_recovers_uncertain_join_using_session_metadata():
         assert request.url.params["metadata__openmeet_session_id"] == str(session_id)
         return httpx.Response(200, json={"results": [{
             "id": str(bot_id), "metadata": {"openmeet_session_id": str(session_id)},
-            "status_changes": [{"code": "in_waiting_room", "updated_at": "2026-11-29T12:00:00Z"}],
+            "status_changes": [{"code": "in_waiting_room", "created_at": "2026-11-29T12:00:00Z", "sub_code": None, "message": None}],
         }]})
 
     async def run():

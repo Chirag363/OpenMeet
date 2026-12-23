@@ -2,6 +2,7 @@ import os
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+from openmeet_api.core.ai import PROVIDERS
 from openmeet_api.transports.recall.client import REGIONS
 from openmeet_api.transports.recall.events import signing_key
 
@@ -14,7 +15,7 @@ class TransportSettings:
     api_key: str = field(default="", repr=False)
     webhook_key: bytes = field(default=b"", repr=False)
     legacy_lifecycle_key: bytes | None = field(default=None, repr=False)
-    openai_key: str = field(default="", repr=False)
+    ai_keys: dict[str, str] = field(default_factory=dict, repr=False)
     encryption_key: str = field(default="", repr=False)
 
     @classmethod
@@ -47,6 +48,6 @@ class TransportSettings:
             public_url=public_url.rstrip("/"), region=region, admin_token=admin_token,
             api_key=api_key, webhook_key=signing_key(secret) if secret else b"",
             legacy_lifecycle_key=signing_key(legacy_secret) if legacy_secret else None,
-            openai_key=os.getenv("OPENAI_API_KEY", ""),
+            ai_keys={name: key for name, item in PROVIDERS.items() if item.env and (key := os.getenv(item.env, ""))},
             encryption_key=os.getenv("OPENMEET_ENCRYPTION_KEY", ""),
         )

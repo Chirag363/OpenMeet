@@ -1,6 +1,30 @@
+export type AiJob = "chat" | "speech" | "embedding";
+
+export type AiProvider = {
+  id: string;
+  label: string;
+  configured: boolean;
+  /** Default model for each job. Blank means the provider cannot do it. */
+  chat: string;
+  speech: string;
+  embedding: string;
+};
+
 export type Settings = {
   recall_configured: boolean;
-  openai_configured: boolean;
+  ai_configured: boolean;
+  speech_configured: boolean;
+  embedding_configured: boolean;
+  ai: Record<AiJob, { provider: string; model: string } | null>;
+  choices: {
+    chat_provider: string;
+    chat_model: string;
+    speech_provider: string;
+    embedding_provider: string;
+    custom_base_url: string;
+    wake_names: string;
+  };
+  providers: AiProvider[];
   recall_region: string;
   can_save: boolean;
   database_configured: boolean;
@@ -8,10 +32,12 @@ export type Settings = {
 };
 
 export type ConnectionCheckResult = {
+  public_url: boolean;
   recall: boolean;
   text_model: boolean;
-  speech_model: boolean;
+  speech_model?: boolean;
   embedding_model?: boolean;
+  errors: Partial<Record<"public_url" | "recall" | "text_model" | "speech_model" | "embedding_model", string>>;
 };
 
 export type KnowledgeBase = {

@@ -65,7 +65,6 @@ export function Speakerphone({
         </defs>
         <path d="M160 18 L302 262 L18 262 Z" fill="url(#om-body)" stroke="url(#om-body)" strokeWidth="36" strokeLinejoin="round" />
         <path d="M160 42 L280 250 L40 250 Z" fill="url(#om-top)" stroke="url(#om-top)" strokeWidth="22" strokeLinejoin="round" />
-        <path d="M160 42 L280 250" stroke="rgba(255,255,255,0.08)" strokeWidth="1.5" />
         <rect x="100" y="121" width="120" height="120" fill="url(#om-grille)" clipPath="url(#om-grille-clip)" />
         <circle cx="160" cy="181" r="66" fill="none" stroke="rgba(255,255,255,0.07)" strokeWidth="2" />
         {LEDS.map((led, index) => {

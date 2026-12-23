@@ -58,6 +58,9 @@ jobs:
       - name: Check CLI entrypoint
         run: ./bin/openmeet --help
 
+      - name: Check Python SDK
+        run: uv run --no-project --with ./packages/sdk-python python -c "import openmeet"
+
       - name: Audit Python dependencies
         working-directory: apps/api
         run: |
@@ -83,6 +86,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Check generated API types
+        run: npm run types && git diff --exit-code src/lib/openapi.ts
+
       - name: Typecheck
         run: npm run typecheck
 
@@ -90,6 +96,10 @@ jobs:
         env:
           NEXT_TELEMETRY_DISABLED: "1"
         run: npm run build
+
+      - name: Build TypeScript SDK
+        working-directory: packages/sdk-typescript
+        run: npm ci
 
       - name: Audit npm dependencies
         run: npm audit --audit-level=moderate
@@ -100,8 +110,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Build backend image
-        run: docker build ./apps/api
+      - name: Build image
+        run: docker build -t openmeet .
 
-      - name: Build frontend image
-        run: docker build ./apps/web
+      - name: Check that the image starts
+        run: docker run --rm openmeet python -c "import openmeet_api.main, pathlib; assert pathlib.Path('/app/web/console.html').exists()"

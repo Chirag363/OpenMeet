@@ -222,7 +222,7 @@ export function ConnectorsView({ aiConfigured, hasDatabase }: { aiConfigured: bo
         </form>
         {(!ready || !aiConfigured) && (
           <p className="text-xs text-ink-4">
-            {aiConfigured ? "Nothing is connected yet, so it can only answer from what it already knows." : "Add an AI provider key in Settings first."}
+            {aiConfigured ? "No apps or web search yet, so it answers from your own tools and what it already knows." : "Add an AI provider key in Settings first."}
           </p>
         )}
         <div aria-live="polite">

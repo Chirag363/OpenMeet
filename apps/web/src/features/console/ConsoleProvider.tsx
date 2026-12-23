@@ -140,6 +140,20 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
         action: { label: "Review", onClick: () => router.push(page) },
       });
     }
+    if (event.meeting_id && !location.href.endsWith(page)) {
+      if (event.type === "turn.updated" && event.status === "noted") {
+        toast("OpenMeet found something that may help", {
+          id: "note",
+          action: { label: "Look", onClick: () => router.push(page) },
+        });
+      }
+      if (event.type === "message.added" && event.from_operator === false) {
+        toast("An agent sent you a private message", {
+          id: "message",
+          action: { label: "Read", onClick: () => router.push(page) },
+        });
+      }
+    }
     // The meeting's own page and the approvals page already show it.
     if (event.type === "action.updated" && event.status === "awaiting_approval" && !location.href.endsWith(page) && section !== "approvals") {
       toast("Some work is waiting for your approval", {

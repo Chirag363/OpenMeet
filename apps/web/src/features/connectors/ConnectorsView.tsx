@@ -1,12 +1,13 @@
 "use client";
 
-import { Globe, Loader2, Plug, RefreshCw, Users, Wrench } from "lucide-react";
+import { Globe, Lightbulb, Loader2, Plug, RefreshCw, Users, Wrench } from "lucide-react";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { SecretField } from "@/components/SecretField";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ProactiveCard } from "@/features/proactive/ProactiveCard";
 import { api, type Connectors, type PrivateAnswer } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Places } from "./Places";
@@ -238,6 +239,9 @@ export function ConnectorsView({ aiConfigured, hasDatabase }: { aiConfigured: bo
           <RefreshCw data-icon="inline-start" /> Refresh connections
         </Button>
         {error && <p className="text-xs text-danger-ink">{error}</p>}
+      </Card>
+      <Card icon={<Lightbulb className="size-4" />} title="Notice things by itself" ok>
+        <ProactiveCard />
       </Card>
       {hasDatabase && (
         <>

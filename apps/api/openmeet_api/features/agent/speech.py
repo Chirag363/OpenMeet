@@ -3,6 +3,7 @@ import base64
 import io
 import json
 import wave
+from dataclasses import replace
 from urllib.parse import urlencode
 
 import httpx
@@ -11,12 +12,19 @@ from websockets.asyncio.client import connect
 from openmeet_api.core.ai import Endpoint
 
 
+GEMINI_BACKUP = "gemini-3.8-flash-tts"
 MAX_SAMPLES = 24000 * 2 * 45  # 45 seconds of 24 kHz, 16-bit mono audio
 
 
 async def synthesize(client: httpx.AsyncClient, endpoint: Endpoint, text: str) -> bytes:
     if endpoint.provider == "gemini":
-        return await _gemini(client, endpoint, text)
+        try:
+            return await _gemini(client, endpoint, text)
+        except httpx.HTTPStatusError as error:
+            # The free tier allows few voice requests a day, counted per model, so the sister model may have some left.
+            if error.response.status_code != 429 or endpoint.model == GEMINI_BACKUP:
+                raise
+            return await _gemini(client, replace(endpoint, model=GEMINI_BACKUP), text)
     return await _openai(endpoint.key, endpoint.model, text)
 
 

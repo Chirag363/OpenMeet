@@ -186,10 +186,22 @@ async def save_settings(
 
 async def check_public_url(request: Request) -> None:
     """Fetch our own script through the public URL, the same path the bot's browser takes."""
-    url = request.app.state.settings.public_url
+    client, url = request.app.state.http, request.app.state.settings.public_url
+    script = f"{url}/transport/agent.js"
     try:
-        result = await request.app.state.http.get(f"{url}/transport/agent.js", timeout=10)
-    except httpx.RequestError:
+        try:
+            result = await client.get(script, timeout=10)
+        except httpx.ConnectError:
+            # A local DNS server can lag behind a new tunnel address that Recall already sees. Ask a public one.
+            host = httpx.URL(url).host
+            found = await client.get(
+                "https://1.1.1.1/dns-query", params={"name": host, "type": "A"},
+                headers={"Accept": "application/dns-json"}, timeout=5)
+            address = next(item["data"] for item in found.json().get("Answer", []) if item["type"] == 1)
+            result = await client.get(
+                httpx.URL(script).copy_with(host=address), headers={"Host": host},
+                extensions={"sni_hostname": host}, timeout=10)
+    except (httpx.RequestError, StopIteration, ValueError, KeyError):
         raise ValueError(f"{url} is not reachable. Start your tunnel and update OPENMEET_PUBLIC_URL.") from None
     if result.content != (STATIC / "meeting-agent.js").read_bytes():
         raise ValueError(f"{url} does not lead to this OpenMeet server. Update OPENMEET_PUBLIC_URL to your tunnel URL.")
@@ -204,6 +216,18 @@ async def check_recall(client: httpx.AsyncClient, region: str, key: str) -> None
 
 async def check_chat(client: httpx.AsyncClient, endpoint: Endpoint) -> None:
     await complete(client, endpoint, "Reply with one word.", "Say ready.", max_tokens=1000, timeout=20)
+
+
+async def check_speech(client: httpx.AsyncClient, endpoint: Endpoint) -> None:
+    if endpoint.provider != "gemini":
+        await synthesize(client, endpoint, "Ready.")
+        return
+    # Look the model up instead of speaking: the free tier allows about 10 voice requests a day.
+    result = await client.get(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{endpoint.model}",
+        headers={"x-goog-api-key": endpoint.key}, timeout=8,
+    )
+    result.raise_for_status()
 
 
 class KeyTest(BaseModel):
@@ -262,14 +286,14 @@ async def check_settings(request: Request, response: Response) -> dict:
     if not keys.recall_api_key or ai is None:
         raise HTTPException(409, "Set up Recall and an AI provider before checking connections")
 
-    # Each AI check makes the same small request a meeting would, so a pass means the feature works.
+    # Real requests where they are cheap, so a pass means the feature works.
     checks = {
         "public_url": check_public_url(request),
         "recall": check_recall(client, keys.recall_region, keys.recall_api_key),
         "text_model": check_chat(client, ai.chat),
     }
     if ai.speech:
-        checks["speech_model"] = synthesize(client, ai.speech, "Ready.")
+        checks["speech_model"] = check_speech(client, ai.speech)
     if request.app.state.knowledge and ai.embedding:
         checks["embedding_model"] = embed(client, ai.embedding, ["ready"])
     results = dict(zip(checks, await asyncio.gather(*checks.values(), return_exceptions=True), strict=True))

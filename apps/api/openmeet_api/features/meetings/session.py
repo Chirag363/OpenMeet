@@ -102,6 +102,8 @@ class Session:
             state = "speaking"
         elif clip or self.answer_status in ("pending", "thinking", "preparing_audio"):
             state = "thinking"
+        elif self.answer_status == "audio_failed":
+            state = "silent"  # No voice, so the answer stays on screen to be read.
         else:
             state = "listening"
         # Until its own answer exists, a new question must not appear above the previous answer.

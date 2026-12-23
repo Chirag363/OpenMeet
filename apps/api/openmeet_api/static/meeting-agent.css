@@ -232,11 +232,11 @@ body:not([data-view="stage"]) #captions,
 }
 
 /* While answering, the words matter more than the device. */
-[data-view="camera"]:is([data-state="thinking"], [data-state="speaking"]) .stand {
+[data-view="camera"]:is([data-state="thinking"], [data-state="speaking"], [data-state="silent"]) .stand {
   width: calc(var(--unit) * 13);
 }
 
-[data-view="camera"]:is([data-state="thinking"], [data-state="speaking"]) h1 {
+[data-view="camera"]:is([data-state="thinking"], [data-state="speaking"], [data-state="silent"]) h1 {
   display: none;
 }
 

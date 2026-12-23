@@ -3,7 +3,7 @@ const find = (id) => document.getElementById(id);
 const headers = { Authorization: `Bearer ${location.hash.slice(1)}` };
 const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 const hint = find("answer").textContent;
-const labels = { listening: "Listening", thinking: "Thinking", speaking: "Speaking", ended: "Left the call" };
+const labels = { listening: "Listening", thinking: "Thinking", speaking: "Speaking", silent: "Voice unavailable", ended: "Left the call" };
 const camera = document.body.dataset.view === "camera";
 let ended = false;
 let playing = null; // { id, since, stop } while a clip is audible

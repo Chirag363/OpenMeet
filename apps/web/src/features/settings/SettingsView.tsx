@@ -396,7 +396,7 @@ export function SettingsView({
           ) : (
             <div className="mt-5 rounded-xl border border-dashed border-line bg-surface-sunken/60 p-4 text-xs leading-relaxed text-ink-4">
               Run <span className="text-foreground">Check connections</span> after saving your keys. It
-              sends one small request to each service, exactly as a meeting would.
+              checks that each service accepts your keys.
             </div>
           )}
         </section>

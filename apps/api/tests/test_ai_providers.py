@@ -14,6 +14,7 @@ from openmeet_api.core.config import TransportSettings
 from openmeet_api.core.credentials import CredentialStore, ProviderKeys
 from openmeet_api.features.agent.speech import synthesize, to_wav
 from openmeet_api.features.knowledge.embeddings import embed
+from openmeet_api.features.meetings.screens import STATIC
 from openmeet_api.main import create_app, reconcile_meetings
 from openmeet_api.transports.base import Status
 
@@ -110,6 +111,23 @@ def test_gemini_voice_is_not_stored_and_returns_wav():
         call(lambda _: httpx.Response(200, json={"steps": []}), lambda client: synthesize(client, endpoint, "Hi"))
 
 
+def test_gemini_voice_uses_the_sister_model_when_the_daily_limit_is_reached():
+    asked = []
+
+    def respond(request):
+        asked.append(json.loads(request.content)["model"])
+        if len(asked) == 1:
+            return httpx.Response(429)
+        return httpx.Response(200, json={"steps": [{"type": "model_output", "content": [
+            {"type": "audio", "data": base64.b64encode(b"\1\0").decode()}]}]})
+
+    endpoint = Endpoint("gemini", "gemini-3.8-flash-lite-tts", "k")
+    assert call(respond, lambda client: synthesize(client, endpoint, "Hi")).startswith(b"RIFF")
+    assert asked == ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"]
+    with pytest.raises(httpx.HTTPStatusError):
+        call(lambda _: httpx.Response(429), lambda client: synthesize(client, endpoint, "Hi"))
+
+
 def test_gemini_embeds_each_text_separately():
     def respond(request):
         items = json.loads(request.content)["requests"]
@@ -167,6 +185,27 @@ def test_join_is_refused_when_the_public_url_is_not_openmeet(tmp_path):
     client.__exit__(None, None, None)
     assert result.status_code == 409 and "Recall cannot reach OpenMeet" in result.json()["detail"]
     assert seen == ["openmeet.example"]  # No bot was created.
+
+
+def test_public_url_check_survives_slow_local_dns(tmp_path):
+    script = (STATIC / "meeting-agent.js").read_bytes()
+    known = {"value": True}
+
+    def respond(request):
+        if request.url.host == "openmeet.example":
+            raise httpx.ConnectError("Name or service not known")
+        if request.url.host == "1.1.1.1":
+            return httpx.Response(200, json={"Answer": [{"type": 1, "data": "192.0.2.7"}] if known["value"] else []})
+        if request.url.host == "192.0.2.7":
+            assert request.headers["Host"] == request.extensions["sni_hostname"] == "openmeet.example"
+            return httpx.Response(200, content=script)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ready"}}]})
+
+    client = mocked(tmp_path, respond, ai_keys={"anthropic": "k"})
+    assert client.post("/transport/settings/check", headers=OPERATOR).json()["public_url"] is True
+    known["value"] = False
+    assert "not reachable" in client.post("/transport/settings/check", headers=OPERATOR).json()["errors"]["public_url"]
+    client.__exit__(None, None, None)
 
 
 def test_one_key_can_be_tested_without_saving(tmp_path):

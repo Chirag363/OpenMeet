@@ -188,6 +188,11 @@ function Connect({ created, onDone }: { created: AgentWithToken; onDone: () => v
           the one it can reach OpenMeet’s API at.
         </p>
       </div>
+      <Snippet label="Address" text={mcp} />
+      <Snippet label="Token" text={created.token} />
+      <p className="text-sm leading-relaxed text-ink-2">
+        In OpenDual, open Settings → MCP servers, click OpenMeet, and paste both. Other agents take one of these.
+      </p>
       <Snippet label="Claude Code" text={claude} />
       <Snippet label="Other MCP clients" text={json} />
       <Button type="button" variant="outline" size="sm" onClick={onDone} className="self-start border-line-strong bg-card">

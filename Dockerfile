@@ -7,15 +7,15 @@ RUN npm ci
 COPY apps/web ./
 RUN npm run build
 
-FROM ghcr.io/astral-sh/uv:0.11.26 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 
-FROM python:3.13-slim-bookworm AS packages
+FROM python:3.15-slim-bookworm AS packages
 COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /app
 COPY apps/api/pyproject.toml apps/api/uv.lock ./
 RUN uv sync --locked --no-dev --compile-bytecode --no-cache
 
-FROM python:3.13-slim-bookworm
+FROM python:3.15-slim-bookworm
 WORKDIR /app
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     OPENMEET_WEB_DIR=/app/web OPENMEET_RUN_WORKER=1

@@ -149,7 +149,7 @@ class HandOver(Exception):
 class Toolbox:
     """The tools for one answer. It only runs app tools that it has itself looked up."""
 
-    def __init__(self, connectors: Connectors, *, in_meeting: bool):
+    def __init__(self, connectors: Connectors, *, in_meeting: bool, web: bool = True):
         self.connectors = connectors
         self.in_meeting = in_meeting
         self.private = False  # The answer drew on something only its owner may see.
@@ -158,7 +158,7 @@ class Toolbox:
         self.definitions: list[dict] = []
         self._handlers: dict[str, Callable[..., Awaitable]] = {}
         available = connectors.available(in_meeting=in_meeting)
-        if available["treg"]:
+        if available["treg"] and web:
             self.add(WEB_SEARCH, self._web_search)
         if available["composio"]:
             self.add(FIND_APP_TOOLS, self._find_app_tools)

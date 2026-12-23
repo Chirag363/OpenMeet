@@ -31,6 +31,8 @@ from openmeet_api.features.meetings.routes import router
 from openmeet_api.features.meetings.screens import router as screens_router
 from openmeet_api.features.meetings.session import TransportProbe
 from openmeet_api.features.meetings.store import MeetingStore
+from openmeet_api.features.proactive.routes import router as proactive_router
+from openmeet_api.features.proactive.watcher import Watcher
 from openmeet_api.gateway.agents import AgentStore
 from openmeet_api.gateway.gateway import Gateway
 from openmeet_api.gateway.mcp import route as mcp_route, serve as serve_mcp
@@ -134,7 +136,10 @@ def create_app(
                 finish_question=meeting_store.finish_question if meeting_store else None,
                 add_turn=meeting_store.add_turn if meeting_store else None,
                 save_turn=meeting_store.save_turn if meeting_store else None,
+                save_handover=meeting_store.save_handover if meeting_store else None,
             )
+            app.state.watcher = Watcher(app.state)
+            bus.subscribe(app.state.watcher.receive)
             app.state.gateway = Gateway(app.state, AgentStore(db) if db else None)
             background = []
             if db and os.getenv("OPENMEET_RUN_WORKER") == "1":
@@ -151,6 +156,7 @@ def create_app(
                 for task in background:
                     task.cancel()
                 await asyncio.gather(*background, return_exceptions=True)
+                await app.state.watcher.shutdown()
                 await app.state.floor.shutdown()
 
     app = FastAPI(title="OpenMeet", lifespan=lifespan, redirect_slashes=False)
@@ -161,6 +167,7 @@ def create_app(
     app.include_router(connectors_router)
     app.include_router(actions_router)
     app.include_router(gateway_router)
+    app.include_router(proactive_router)
     app.router.routes.append(mcp_route)
     app.include_router(screens_router)  # Last: its asset route matches any single name.
 

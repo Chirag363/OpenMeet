@@ -11,8 +11,10 @@ from openmeet_api.features.connectors.writes import Failed, Unconfirmed
 DRAFTED = "Drafted. Nothing has happened yet: the operator still has to approve it in the console."
 
 
-async def equip(toolbox: Toolbox, actions: Actions | None, asker: Asker, helpers: Mapping[str, str]) -> Toolbox:
-    """Work goes to an outside agent in the call if there is one. Otherwise it is drafted for approval."""
+async def equip(toolbox: Toolbox, actions: Actions | None, asker: Asker, helpers: Mapping[str, str], *,
+                look_only: bool = False) -> Toolbox:
+    """Work goes to an outside agent in the call if there is one. Otherwise it is drafted for approval. With
+    `look_only` there is no work at all, because nobody asked for any."""
     if helpers:
         async def hand_over(agent: str):
             raise HandOver(next(key for key, name in helpers.items() if name == agent))
@@ -31,7 +33,7 @@ async def equip(toolbox: Toolbox, actions: Actions | None, asker: Asker, helpers
             return {"error": str(error)}
         return {"status": DRAFTED, "note": action["note"]}
 
-    if not helpers:
+    if not helpers and not look_only:
         people = [person["name"] for person in await actions.people.all()][:100]
         known = f" People you know: {', '.join(people)}." if people else ""
         if trackers := actions.trackers:
@@ -59,7 +61,7 @@ async def equip(toolbox: Toolbox, actions: Actions | None, asker: Asker, helpers
 
     for server in await actions.servers.all():
         for tool in server["tools"]:
-            if tool["effect"] == "off" or (tool["effect"] != "read_only" and helpers):
+            if tool["effect"] == "off" or (tool["effect"] != "read_only" and (helpers or look_only)):
                 continue
             _add(toolbox, actions, asker, server["name"], tool, drafted)
     return toolbox

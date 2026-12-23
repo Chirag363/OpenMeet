@@ -1,43 +1,43 @@
 # OpenMeet Architecture
 
-This document covers both OpenMeet's **current implemented runtime** and the **target agent-harness architecture** guiding upcoming milestones.
+This document covers both OpenMeet's **current implemented runtime** and the **agent-harness architecture** it is built around.
 
 ## 1. Current Runtime & Trust Boundaries
 
-OpenMeet currently runs as a single-workspace deployment with one API process, one background worker, a Next.js BFF dashboard, and PostgreSQL with `pgvector`. Recall.ai provides the hosted meeting bot transport for Google Meet and Zoom; OpenAI provides chat, speech, and embeddings.
+OpenMeet runs as a single-workspace deployment: one process for the API, the console, and background jobs, and PostgreSQL with `pgvector`. Recall.ai provides the hosted meeting bot for Google Meet and Zoom. A provider you choose supplies answers, voice, and embeddings.
 
 ```mermaid
 flowchart TB
-    subgraph OperatorZone["Private Operator Network"]
-        CLI["bin/openmeet CLI"]
-        Browser["Operator Browser"]
-        Web["apps/web (Next.js BFF Proxy)"]
+    subgraph Private["Your machine or private network"]
+        CLI["bin/openmeet"]
+        Browser["Browser"]
+        Agents["Your own agents (MCP)"]
     end
 
-    subgraph RuntimeZone["OpenMeet Backend (apps/api)"]
-        API["FastAPI (1 worker, in-memory live state)"]
-        Worker["openmeet_api.worker (1 summary + 1 index)"]
+    subgraph Runtime["OpenMeet (one container)"]
+        Front["console.py: which address may reach what"]
+        API["FastAPI (1 process, live state in memory)"]
+        Jobs["Background jobs (1 summary + 1 index)"]
         Creds[("Encrypted provider-keys.bin")]
-        DB[("PostgreSQL + pgvector")]
+    end
+    DB[("PostgreSQL + pgvector")]
+
+    subgraph External["External providers"]
+        Recall["Recall.ai (Meet / Zoom bot)"]
+        AI["AI provider (answers, voice, embeddings)"]
     end
 
-    subgraph External["External Providers"]
-        Recall["Recall.ai (Hosted Meet / Zoom Bot)"]
-        OpenAI["OpenAI (Chat, Realtime TTS, Embeddings)"]
-    end
-
-    Browser -->|"HttpOnly cookie"| Web
-    Web -->|"Bearer token"| API
-    CLI -->|"Bearer token"| API
+    Browser -->|"HttpOnly cookie"| Front
+    CLI -->|"Bearer token"| Front
+    Agents -->|"Agent token"| Front
+    Recall -->|"Signed webhooks, per-meeting token (public address)"| Front
+    Front --> API
     API -->|"Join / leave / recover"| Recall
-    Recall -->|"HMAC-signed lifecycle & transcript webhooks"| API
-    Recall -->|"Per-meeting token audio poll"| API
-    API -->|"Answers, voice, query vectors"| OpenAI
+    API --> AI
     API --> DB
-    Worker --> DB
-    Worker -->|"Summaries & doc vectors"| OpenAI
     API --- Creds
-    Worker --- Creds
+    Jobs --> DB
+    Jobs --> AI
 ```
 
 ### Key Runtime Invariants
@@ -73,23 +73,23 @@ stateDiagram-v2
     failed --> [*]
 ```
 
-## 3. Target Agent-Harness Architecture (Roadmap)
+## 3. Agent Harness
 
-As OpenMeet evolves, the same runtime will support two modes:
+The same runtime supports two modes:
 
 - **Standalone Mode:** OpenMeet runs its built-in agent (reasoning, knowledge bases, tools, summaries, screen stage).
-- **Integrated Mode:** External agents (such as **OpenDual** or any MCP/A2A-compatible harness) bring their own memory, identity, and execution while OpenMeet owns the meeting lifecycle, media transport, gateway, event bus, policies, and speech arbitration.
+- **Integrated Mode:** External agents (such as **OpenDual** or any MCP client) bring their own memory, identity, and execution while OpenMeet owns the meeting lifecycle, media transport, gateway, event bus, policies, and speech arbitration.
 
 ```mermaid
 flowchart LR
     subgraph Agents["Logical Agents"]
         Standalone["Standalone Agent Adapter"]
         OpenDual["External Agent (e.g. OpenDual)"]
-        Other["Other MCP / A2A Agents"]
+        Other["Other MCP agents"]
     end
 
     subgraph Harness["OpenMeet Meeting Harness"]
-        MCP["Inbound MCP + REST + SSE"]
+        MCP["Inbound MCP + SSE"]
         Gateway["Shared Session Gateway (1 Bot to N Agents)"]
         Bus["Meeting Event Bus"]
         Policy["Delegation Policy (Risk x Visibility)"]
@@ -113,8 +113,18 @@ flowchart LR
     Stage --> Recall
 ```
 
-### Target Safety Model (Two-Dimensional)
-Because any participant on a shared call can speak, tool and context governance evaluates two axes:
+### How it fits together
+- **One interface.** The built-in assistant and outside agents both implement `MeetingAgent` in `harness.py`. The floor gives either of them a question and gets a reply back.
+- **One bot.** Agents that join the same link share it. Each attaches and detaches separately. A bot that an agent sent leaves with the last agent.
+- **One voice.** Everything spoken goes through a queue, one at a time and in a pause. Direct questions go first. Requests expire, and "stop" clears whatever is being said.
+- **Attribution.** An outside agent's words start with its name and who it speaks for, aloud and on the tile.
+- **Private lookups.** An answer based on the operator's own accounts waits for approval in the console before it is spoken.
+- **Live events.** The console and agents follow a stream (SSE) that replays what was missed after a dropped connection. History is kept in memory, so after an API restart listeners are told to read the state again.
+
+A2A is not built. No agent we support needs it yet.
+
+### Safety Model (Two-Dimensional)
+Because any participant on a shared call can speak, what an agent may do depends on two axes:
 1. **Mutation risk:** `read_only` | `draft_write` | `sensitive_write`
 2. **Data visibility:** `call_shareable` | `private_only` (returned to the owning agent/operator, never spoken aloud or rendered on the shared screen)
 

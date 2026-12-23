@@ -4,9 +4,9 @@ Read the [architecture guide](docs/architecture.md) and [implementation plan](do
 
 ## Develop locally
 
-Use Python 3.13 and Node.js 24 to match the container images. The backend declares Python 3.12 or newer. Install `uv` and `libpq` for native backend development. Use a disposable PostgreSQL database with pgvector for the full workflow. [Configuration reference](docs/operations.md#configuration)
+Use Python 3.13 and Node.js 24 to match the container image. The backend declares Python 3.12 or newer. Install `uv` and `libpq` for native backend development. Use a disposable PostgreSQL database with pgvector for the full workflow. [Configuration reference](docs/operations.md#configuration)
 
-1. Copy `.env.example` to `.env` and follow the [quick start](README.md#quick-start) to generate application secrets. For hybrid local development, start only PostgreSQL with `pgvector` using `docker compose -f infra/compose.dev.yaml up -d --wait db` (binds `127.0.0.1:5432`) and set `OPENMEET_DATABASE_URL` in `.env` accordingly.
+1. Run `./bin/openmeet setup --no-start` to create `.env` with secrets. For hybrid local development, start only PostgreSQL with `pgvector` using `docker compose -f infra/compose.dev.yaml up -d --wait db` (binds `127.0.0.1:5432`) and set `OPENMEET_DATABASE_URL` in `.env` accordingly.
 2. Start the API from `apps/api/`:
 
    ```sh
@@ -29,7 +29,7 @@ Use Python 3.13 and Node.js 24 to match the container images. The backend declar
    npm run dev
    ```
 
-The dashboard uses [port 3000](http://localhost:3000) and the API uses [port 8000](http://127.0.0.1:8000/docs). For a temporary transport-only run, leave `OPENMEET_DATABASE_URL` blank and start only the API and your client. An in-memory run has no persistent archive or knowledge indexing. Use the [callback guide](docs/operations.md#public-callbacks) for a real provider call.
+During development the console is on [port 3000](http://localhost:3000) and passes requests to the API on [port 8000](http://127.0.0.1:8000/docs). After `npm run build`, the API also serves the built console itself. For a temporary transport-only run, leave `OPENMEET_DATABASE_URL` blank and start only the API and your client. An in-memory run has no persistent archive or knowledge indexing. Use the [callback guide](docs/operations.md#public-callbacks) for a real provider call.
 
 ## Run checks
 

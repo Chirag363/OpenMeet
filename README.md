@@ -1,25 +1,23 @@
 # OpenMeet
 
-OpenMeet is an MIT-licensed, self-hosted meeting assistant for Google Meet and Zoom — evolving into an **agent-agnostic meeting harness** that lets you run meetings in standalone mode or attach external agents.
+OpenMeet is an MIT-licensed, self-hosted meeting assistant for Google Meet and Zoom — and a **meeting harness for any agent**. Use the built-in assistant, or bring your own over MCP.
 
 Today, OpenMeet joins calls as a named participant via [Recall.ai](https://www.recall.ai), listens to live transcription, answers spoken questions using OpenAI text and realtime voice, indexes approved knowledge bases with `pgvector` citations, and archives transcripts, summaries, decisions, and action items.
 
-> **Current runtime scope:** One operator workspace, one API worker process, and one active meeting at a time. Run the [live transport verification checklist](docs/transport-test.md) against your provider accounts before relying on production calls.
+> **Current runtime scope:** One operator workspace, one API process, and one active meeting at a time. Run the [live transport verification checklist](docs/transport-test.md) against your provider accounts before relying on production calls.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    Operator["Operator (Browser / CLI)"] -->|"Session cookie or Bearer token"| Web["apps/web (Next.js Dashboard)"]
-    Operator -->|"Bearer token"| API["apps/api (FastAPI Control Plane)"]
-    Web -->|"BFF proxy /api/workspace/*"| API
+    Operator["Operator (Browser / CLI)"] -->|"Session cookie or Bearer token"| Web["Console (apps/web)"]
+    Operator -->|"Bearer token"| API["apps/api (FastAPI)"]
+    Web -->|"Served by"| API
     API -->|"Join, leave, recover"| Recall["Recall.ai Meeting Bot"]
     Recall <-->|"Audio and live transcript"| Call["Google Meet / Zoom"]
     Recall -->|"Signed webhooks & audio poll"| API
-    API -->|"Answers, voice, query embeddings"| OpenAI["OpenAI API"]
+    API -->|"Answers, voice, summaries, embeddings"| OpenAI["AI provider"]
     API -->|"Meetings, transcripts, jobs"| DB[("PostgreSQL + pgvector")]
-    Worker["openmeet_api.worker"] -->|"Claim jobs, save summaries & vectors"| DB
-    Worker -->|"Summaries & document embeddings"| OpenAI
 ```
 
 ### Live Spoken Q&A Flow
@@ -53,30 +51,21 @@ sequenceDiagram
 
 ## Quick Start
 
-You need Docker with Compose, Python 3 to generate secrets, a Recall.ai workspace, an API key for an AI provider (OpenAI or Google Gemini cover everything), and a public HTTPS origin for Recall callbacks.
+You need Docker with Compose, Python 3, a [Recall.ai](https://www.recall.ai) account, and an OpenAI or Google Gemini key.
 
 ### Option 1: Docker Compose (Recommended for Self-Hosting)
 
-1. Copy [.env.example](.env.example) to `.env` and generate independent secrets:
+```sh
+git clone https://github.com/Chirag363/OpenMeet.git
+cd OpenMeet
+./bin/openmeet setup
+```
 
-   ```sh
-   cp .env.example .env
-   python3 -c 'import secrets; print(secrets.token_urlsafe(32)); print(secrets.token_urlsafe(32))'
-   python3 -c 'import base64, secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())'
-   ```
+`setup` creates the secrets, asks how Recall should reach your server, and starts everything. For a first try, choose the free temporary address. For a server with your own domain, follow the [VPS guide](docs/vps.md).
 
-   Set `OPENMEET_ADMIN_TOKEN` (32+ ASCII chars, no whitespace), `OPENMEET_DB_PASSWORD`, `OPENMEET_ENCRYPTION_KEY`, and `OPENMEET_PUBLIC_URL` (your HTTPS callback origin, no path).
+Then open [http://localhost:8000/console](http://localhost:8000/console), sign in with the token it printed, and follow **Set up**. It checks each key as you add it. Join a call you host, let the bot in, wait for **Listening**, and say: *"OpenMeet, can you hear me?"*
 
-2. Start the full stack from the repository root:
-
-   ```sh
-   docker compose up -d --build
-   docker compose ps
-   ```
-
-3. Expose only the [public callback routes](docs/operations.md#public-callbacks) on `OPENMEET_PUBLIC_URL` and subscribe the lifecycle endpoint in Recall. Keep the dashboard, operator API, and database off public ingress.
-4. Open [http://localhost:3000](http://localhost:3000) (landing page) or go straight to [http://localhost:3000/console](http://localhost:3000/console) (**Open console**), sign in with `OPENMEET_ADMIN_TOKEN`, save your provider keys in **Settings**, and click **Check connections**.
-5. Join a call you control, admit the bot, wait for **Listening**, and say: *"OpenMeet, what did we decide?"*
+The public address only answers Recall. The console, the API, and agents stay on your machine. [What is public](docs/operations.md#public-callbacks)
 
 ### Option 2: Hybrid Local Development (Faster Reloads)
 
@@ -87,11 +76,13 @@ Run only PostgreSQL + `pgvector` in Docker via [`infra/compose.dev.yaml`](infra/
 | Interface | What you can do |
 | --- | --- |
 | **Meetings** | Join or leave, monitor bot state, recover uncertain joins, read recent transcript and cited answers, download the full transcript, and review or delete archived summaries. |
+| **Agents** | Let OpenDual, Claude Code, or any MCP client join the call through the same bot. Each has its own token and limits, and you approve what it says if you want to. [Guide](integrations/README.md) |
 | **Knowledge bases** | Upload PDF, Markdown, or UTF-8 text (up to 5 MB) and watch indexing. Bases remain private for meetings until you select **Allow spoken answers**. |
 | **Settings** | Store encrypted Recall and AI provider keys on the server and verify provider and model availability. |
-| **CLI** | Join, inspect/recover status, and leave from a terminal or script via [`./bin/openmeet`](bin/openmeet). |
+| **CLI** | Install, join, inspect/recover status, and leave from a terminal or script via [`./bin/openmeet`](bin/openmeet). |
 
 ```sh
+./bin/openmeet setup
 ./bin/openmeet join
 ./bin/openmeet status
 ./bin/openmeet leave
@@ -102,15 +93,16 @@ Run only PostgreSQL + `pgvector` in Docker via [`infra/compose.dev.yaml`](infra/
 ```text
 OpenMeet/
 ├── apps/
-│   ├── api/            # FastAPI backend, worker, migrations, tests, Dockerfile
-│   └── web/            # Next.js operator dashboard (feature-sliced UI + BFF proxy)
+│   ├── api/            # FastAPI backend, background jobs, migrations, tests
+│   └── web/            # Landing page and console, built to static files
 ├── bin/
-│   └── openmeet        # Standalone zero-dependency operator CLI
+│   └── openmeet        # Setup and operator CLI, no dependencies
 ├── docs/               # Architecture, operations, CLI, verification, and review guides
 ├── infra/              # Hybrid dev Compose stack and deployment notes
-├── integrations/       # Reserved for external agent integrations (e.g., OpenDual)
-├── packages/           # Reserved for shared contracts, MCP server, and SDKs
-├── compose.yaml        # Root Docker Compose stack (db, api, worker, dashboard)
+├── integrations/       # Guides for connecting your own agent (OpenDual, Claude Code)
+├── packages/           # Shared API contract; and small Python and TypeScript SDKs
+├── Dockerfile          # One image with the API and the built console
+├── compose.yaml        # Database, OpenMeet, and an optional tunnel or Caddy
 └── CONTRIBUTING.md
 ```
 
@@ -118,10 +110,12 @@ OpenMeet/
 
 - [Documentation index](docs/README.md)
 - [Architecture and harness direction](docs/architecture.md)
+- [Connect your own agent](integrations/README.md)
 - [Backend API & worker guide](apps/api/README.md)
 - [Web dashboard guide](apps/web/README.md)
 - [Infrastructure & deployment guide](infra/README.md)
 - [Deployment and operations](docs/operations.md)
+- [Run it on a VPS](docs/vps.md)
 - [CLI guide](docs/cli.md)
 - [Live transport verification](docs/transport-test.md)
 - [Contributing](CONTRIBUTING.md)

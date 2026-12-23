@@ -6,40 +6,29 @@ Deployment topology, network trust boundaries, and local development database or
 
 ```mermaid
 flowchart TB
-    subgraph Internet["Public Internet"]
-        Recall["Recall.ai Cloud"]
-        Browser["Operator Browser"]
-    end
+    Recall["Recall.ai"] -->|"HTTPS"| Edge["Caddy, a tunnel, or your own proxy"]
+    Edge -->|"Public hostname: callbacks only"| API
+    Browser["Your browser and agents"] -->|"localhost, SSH, or a private network"| API
 
-    subgraph Edge["Reverse Proxy (TLS Termination)"]
-        Public["Public Callback Origin (OPENMEET_PUBLIC_URL)"]
-        Private["Private / VPN Ingress"]
-    end
-
-    subgraph Stack["Docker Compose Stack"]
-        Web["dashboard :3000 (loopback)"]
-        API["api :8000 (loopback, 1 worker)"]
-        Worker["worker"]
-        DB[("db: pgvector/pgvector:0.8.7-pg18 (internal)")]
+    subgraph Stack["Docker Compose"]
+        API["api :8000 (API, console, background jobs)"]
+        DB[("db (PostgreSQL + pgvector, internal)")]
         Vol[("credentials volume")]
     end
 
-    Recall -->|"ONLY /transport/recall/* and /transport/agent*"| Public
-    Public --> API
-    Browser --> Private
-    Private --> Web
-    Web -->|"http://api:8000"| API
     API --> DB
-    Worker --> DB
     API --- Vol
-    Worker --- Vol
 ```
+
+OpenMeet refuses everything except the callbacks on a public hostname, so a proxy that forwards the whole port does not expose the console. [Public callbacks](../docs/operations.md#public-callbacks)
 
 > Never expose `/transport/settings`, `/transport/sessions`, `/transport/knowledge`, `/docs`, or PostgreSQL on the public callback origin.
 
+`/mcp` and `/gateway/events` are for outside agents. They follow the same rule. [Agent gateway](../docs/operations.md#agent-gateway)
+
 ## Files
 
-- Root [`compose.yaml`](../compose.yaml) — Full production-style stack (`db`, `api`, `worker`, `dashboard`) built from `apps/api` and `apps/web`.
+- Root [`compose.yaml`](../compose.yaml) — The database and OpenMeet, plus an optional tunnel or Caddy chosen by `COMPOSE_PROFILES`.
 - [`infra/compose.dev.yaml`](compose.dev.yaml) — Database-only Compose file exposing PostgreSQL + `pgvector` on `127.0.0.1:5432` for hybrid native development and running `apps/api/tests/test_postgres.py`.
 
 ## Usage
@@ -47,9 +36,9 @@ flowchart TB
 ### Full Stack (Self-Hosting & End-to-End Testing)
 
 ```sh
-docker compose up -d --build
+./bin/openmeet setup
 docker compose ps
-docker compose logs -f api worker
+docker compose logs -f api
 ```
 
 ### Hybrid Local Development (DB Only)

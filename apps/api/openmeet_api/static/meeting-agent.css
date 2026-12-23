@@ -334,6 +334,52 @@ body:not([data-view="stage"]) #captions,
   font-weight: 600;
 }
 
+/* Finished work takes the whole shared screen, so it can be read. */
+#work,
+.has-work :is(header, #exchange) {
+  display: none;
+}
+
+[data-view="stage"].has-work main {
+  grid-template: minmax(0, 1fr) auto / 1fr;
+}
+
+.has-work #work {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  min-height: 0;
+}
+
+#work-title {
+  font-family: Archivo, system-ui, sans-serif;
+  font-stretch: 80%;
+  font-size: calc(var(--unit) * 4);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+#work-by {
+  margin: calc(var(--unit) * 0.6) 0 calc(var(--unit) * 2);
+  color: var(--soft);
+  font-size: calc(var(--unit) * 1.9);
+}
+
+#work-text {
+  min-height: 0;
+  overflow: hidden;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+#work-text.columns {
+  columns: 2;
+  column-gap: calc(var(--unit) * 4);
+  column-fill: auto;
+}
+
 @keyframes breathe {
   50% {
     opacity: 0.45;

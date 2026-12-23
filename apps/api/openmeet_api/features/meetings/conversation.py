@@ -22,6 +22,18 @@ STOP = re.compile(
 )
 
 
+NOT_NOW = re.compile(
+    r"^(?:no(?:pe)?|not (?:right )?now|(?:maybe )?later|skip (?:it|that)|leave (?:it|that))"
+    r"(?:[,\s]+(?:not now|thanks|thank you|please))*[.!\s]*$",
+    re.IGNORECASE,
+)
+YES = re.compile(
+    r"^(?:yes|yeah|yep|sure|ok|okay|go ahead|go on|please do|do it|share it|read it(?: out)?|tell us)"
+    r"(?:[,\s]+(?:please|thanks|go ahead|do it|share it|read it(?: out)?|tell us))*[.!\s]*$",
+    re.IGNORECASE,
+)
+
+
 def words(name: str) -> list[str]:
     """The words in a name as captions would write it: "OpenDual" may be heard as "open dual"."""
     return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name).replace("-", " ").replace("_", " ").split()
@@ -56,6 +68,28 @@ def asks_to_stop(utterance: Utterance, names: Sequence[str], talking_with: tuple
     if match := _match(text, names):
         return STOP.match(text[match.end():]) is not None
     return _still_talking(utterance, talking_with) and STOP.match(text) is not None
+
+
+def reply_to_offer(utterance: Utterance, names: Sequence[str]) -> bool | None:
+    """Whether someone took or turned down an offer, by name. None if they said something else."""
+    text = utterance.text.strip()
+    if from_bot(utterance, names[0]) or not (match := _match(text, names)):
+        return None
+    said = text[match.end():]
+    return True if YES.match(said) else False if NOT_NOW.match(said) else None
+
+
+def question_for(utterance: Utterance, person: str, bot_name: str) -> str | None:
+    """A question put to `person` by name. Stricter than for the bot, because people also talk about each other."""
+    if from_bot(utterance, bot_name):
+        return None
+    text, name = utterance.text.strip(), r"[\s-]*".join(map(re.escape, person.split()))
+    if match := re.match(rf"^(?:(?:hey|hi|hello|okay|ok|so|and)[,\s]+)*{name}(?=[\s,:])([,:]?)\s*", text, re.IGNORECASE):
+        said = text[match.end():].strip()
+        return said if said.endswith("?") or (match[1] and QUESTION.match(said)) else None
+    if match := re.search(rf",\s*{name}\s*\?$", text, re.IGNORECASE):
+        return f"{text[:match.start()]}?"
+    return None
 
 
 def from_bot(utterance: Utterance, bot_name: str) -> bool:

@@ -9,7 +9,7 @@ from uuid import UUID
 
 from openmeet_api.features.meetings.session import Clip, Session
 from openmeet_api.harness import (
-    LOGGED, OPEN, AgentFailure, Event, EventBus, MeetingAgent, Question, Reply, Turn, TurnStatus, citation,
+    LOGGED, OPEN, AgentFailure, Event, EventBus, Handover, MeetingAgent, Question, Reply, Turn, TurnStatus, citation,
     without_citations,
 )
 from openmeet_api.transports.base import Status
@@ -20,12 +20,14 @@ SaveAnswer = Callable[[Session, str, str, str, list], Awaitable[None]]
 FinishQuestion = Callable[[Session, str, str], Awaitable[None]]
 AddTurn = Callable[[UUID, Turn], Awaitable[Turn | None]]
 SaveTurn = Callable[[Turn], Awaitable[None]]
+SaveHandover = Callable[[UUID, Handover | None], Awaitable[None]]
 QUESTION_LIFETIME = timedelta(seconds=90)
 GREETING_PAUSE = timedelta(seconds=1.5)  # "Hey OpenMeet" is often followed by the question.
 ANSWER_SECONDS = 45
 QUEUE_LIFETIME = timedelta(seconds=60)
 APPROVAL_LIFETIME = timedelta(minutes=5)
 TURN_PAUSE = 1.5  # Seconds of quiet before an agent speaks without being asked.
+OFFER_PAUSE = 4  # Longer, because nobody is waiting for it.
 # Said instead of an answer the operator has to see first. It must not hint at what was found.
 HELD: dict[TurnStatus, str] = {
     "awaiting_approval": "I need approval before I can share that. I've asked for it.",
@@ -48,6 +50,7 @@ class Floor:
         self, agent: MeetingAgent, speak: Speak, bus: EventBus, *,
         save_answer: SaveAnswer | None = None, finish_question: FinishQuestion | None = None,
         add_turn: AddTurn | None = None, save_turn: SaveTurn | None = None,
+        save_handover: SaveHandover | None = None,
     ):
         self.agent = agent
         self.speak = speak
@@ -56,6 +59,7 @@ class Floor:
         self.finish_question = finish_question
         self.add_turn = add_turn
         self.save_turn = save_turn
+        self.save_handover = save_handover
         self.tasks: dict[UUID, asyncio.Task[None]] = {}
         self._saves: set[asyncio.Task[None]] = set()
         self._saving = asyncio.Lock()
@@ -63,6 +67,8 @@ class Floor:
     def agent_for(self, session: Session) -> MeetingAgent:
         """Whoever was called by name. Otherwise the agent that sent the bot, or OpenMeet's own assistant."""
         agents = {key: agent for key, agent in session.agents.items() if agent.available()}
+        if session.standing_in and session.handover:
+            return agents.get(session.handover.agent_id) or self.agent
         chosen = agents.get(session.addressee or "") or agents.get(session.started_by or "")
         if chosen or not agents or self.agent.available():
             return chosen or self.agent
@@ -91,15 +97,20 @@ class Floor:
         agent = self.agent_for(session)
         if not agent.available() or question_id == session.attempted_question_id:
             return False
+        if session.clip and session.clip.status == "queued" and session.clip.turn and session.clip.turn.kind == "offer":
+            self.withdraw_offers(session)  # Someone wants an answer, so the offer gives way.
         if session.clip and session.clip.active:
             return True
 
         session.attempted_question_id = question_id
+        stand_in = session.handover if session.standing_in else None
         question = Question(
             question_id, session.latest_question,
             transcript=tuple(sorted(session.utterances, key=lambda item: item.start_seconds)),
             previous_answer=session.answer, knowledge_id=session.knowledge_id, meeting_id=session.id,
-            helpers={item.id: item.name for item in session.agents.values() if item is not agent and item.takes_tasks},
+            helpers={} if stand_in else {
+                item.id: item.name for item in session.agents.values() if item is not agent and item.takes_tasks},
+            stand_in=stand_in,
         )
         session.answer_question = session.latest_question
         session.answer = None
@@ -113,10 +124,9 @@ class Floor:
     def _start_turn(self, session: Session) -> None:
         if session.clip and session.clip.active:
             return
-        if session.heard_at is not None and time.monotonic() - session.heard_at < TURN_PAUSE:
-            return
-        if turn := next((turn for turn in session.turns if turn.status == "queued"), None):
-            self._start_task(session, self._run_turn(session, turn))
+        queued = sorted((turn for turn in session.turns if turn.status == "queued"), key=lambda turn: turn.kind == "offer")
+        if queued and not _talking(session, OFFER_PAUSE if queued[0].kind == "offer" else TURN_PAUSE):
+            self._start_task(session, self._run_turn(session, queued[0]))
 
     async def request(self, session: Session, turn: Turn) -> Turn:
         """Record what an agent wants to say. Returns the earlier turn if this is a retry."""
@@ -134,8 +144,49 @@ class Floor:
             "openmeet", "OpenMeet", "", text, "queued", datetime.now(timezone.utc) + QUEUE_LIFETIME))
         self.update(session)
 
+    async def hand_over(self, session: Session, handover: Handover | None) -> None:
+        """Let an agent answer for someone who steps out, or stop that. Everyone in the call is told."""
+        before = session.handover
+        if self.save_handover:
+            await self.save_handover(session.id, handover)
+        session.handover, session.standing_in = handover, False
+        if session.status != Status.LISTENING or not (before or handover):
+            return
+        if handover:
+            agent = session.agents.get(handover.agent_id)
+            await self.say(session, f"{handover.person} has stepped out. {agent.name if agent else session.name} "
+                                    "can answer some questions for them.")
+        else:
+            await self.say(session, f"I've stopped answering for {before.person}.")
+
+    def withdraw_offers(self, session: Session) -> None:
+        for turn in session.turns:
+            if turn.kind == "offer" and turn.status in ("queued", "speaking"):
+                self.set_turn(session, turn, "cancelled")
+        if session.clip and session.clip.active and session.clip.turn and session.clip.turn.kind == "offer":
+            self._drop_clip(session, "cancelled")
+
+    async def answer_offer(self, session: Session, accepted: bool) -> None:
+        """Anyone may turn an offer down. Taking it up needs the operator, because a voice proves nothing."""
+        offer = session.offer
+        self.withdraw_offers(session)
+        if accepted and any(turn.kind == "note" and turn.title == offer.title and turn.status == "noted"
+                            for turn in session.turns):
+            await self.say(session, "That needs approval in the console first.")
+
+    def show_work(self, session: Session, turn: Turn) -> None:
+        self.take_down(session)
+        self.set_turn(session, turn, "on_screen")
+
+    def take_down(self, session: Session) -> None:
+        for turn in session.turns:
+            if turn.status == "on_screen":
+                self.set_turn(session, turn, "taken_down")
+
     def release(self, session: Session, turn: Turn) -> None:
         """The operator approved it."""
+        if turn.kind == "note":
+            self.withdraw_offers(session)
         turn.expires_at = datetime.now(timezone.utc) + QUEUE_LIFETIME
         self.set_turn(session, turn, "queued")
         self.update(session)
@@ -186,6 +237,7 @@ class Floor:
                 self.set_turn(session, turn, "cancelled")
         if session.status.terminal:
             self.drop_turns(session)
+            self.take_down(session)
 
     async def stop(self, session: Session) -> None:
         """Someone asked the bot to stop: drop the answer in progress and any audio, including what is playing."""
@@ -209,6 +261,10 @@ class Floor:
     def next_clip(self, session: Session) -> Clip | None:
         """Hand queued audio to the bot's page, once."""
         self._expire(session)
+        waiting = session.clip
+        if waiting and waiting.status == "queued" and waiting.turn and not waiting.question_id and _talking(session, TURN_PAUSE):
+            session.last_agent_poll = time.monotonic()
+            return None  # Someone started talking while the audio was made, and nobody asked for it.
         clip = session.take_clip()
         if clip:
             self.bus.publish("speech.started", session.id, question_id=clip.question_id)
@@ -266,9 +322,12 @@ class Floor:
             turn = reply.turn
             if not without_citations(reply.text):
                 raise AgentFailure
-            if reply.private:
+            stand_in = question.stand_in
+            if turn is None and (reply.private or stand_in):
+                held = reply.private or stand_in.approve
                 turn = await self.request(session, Turn(
-                    agent.id, agent.name, agent.owner, reply.text, "awaiting_approval",
+                    agent.id, agent.name, stand_in.person if stand_in else agent.owner, reply.text,
+                    "awaiting_approval" if held else "queued",
                     datetime.now(timezone.utc) + APPROVAL_LIFETIME, reply.sources, question.text))
             if turn and turn.status != "queued":
                 reply, turn = Reply(HELD[turn.status]), None
@@ -313,7 +372,7 @@ class Floor:
             self.set_turn(session, turn, "shown")
             self.bus.publish("speech.failed", session.id, **ids)
             return
-        if session.status != Status.LISTENING:
+        if session.status != Status.LISTENING or (turn and turn.status == "cancelled"):
             session.answer_status = "cancelled"
             self.set_turn(session, turn, "cancelled")
             return
@@ -326,11 +385,11 @@ class Floor:
     @staticmethod
     def _byline(session: Session, turn: Turn | None) -> str:
         """People hear one voice, so say whose words these are. The bot does not need to introduce itself."""
-        if turn is None or turn.agent_id == "openmeet":
+        if turn is None:
             return ""
         if turn.owner:
             return f"{turn.agent}, for {turn.owner}"
-        return "" if turn.agent.casefold() == session.name.casefold() else turn.agent
+        return "" if turn.agent_id == "openmeet" or turn.agent.casefold() == session.name.casefold() else turn.agent
 
     @staticmethod
     def _show(session: Session, reply: Reply, byline: str) -> None:
@@ -356,6 +415,10 @@ class Floor:
             session.question_delivery_id = None
             session.question_received_at = None
             self._show(session, reply, byline)
+
+
+def _talking(session: Session, pause: float) -> bool:
+    return session.heard_at is not None and time.monotonic() - session.heard_at < pause
 
 
 def _cited(reply: Reply) -> str:

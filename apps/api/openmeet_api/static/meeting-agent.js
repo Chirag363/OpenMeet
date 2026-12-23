@@ -7,6 +7,7 @@ const labels = { listening: "Listening", thinking: "Thinking", speaking: "Speaki
 const camera = document.body.dataset.view === "camera";
 let ended = false;
 let playing = null; // { id, since, stop } while a clip is audible
+let shown = ""; // The finished work on the shared screen
 
 function show(state) {
   // The camera knows exactly when sound is playing. The shared screen goes by what the server reports.
@@ -32,6 +33,26 @@ function show(state) {
   }));
 }
 
+function showWork(work) {
+  document.body.classList.toggle("has-work", !!work);
+  const key = work ? JSON.stringify([work, innerWidth, innerHeight]) : "";
+  if (key === shown) return;
+  shown = key;
+  if (!work) return;
+  const text = find("work-text");
+  find("work-title").textContent = work.title;
+  find("work-by").textContent = work.by;
+  text.textContent = work.text;
+  text.classList.toggle("columns", work.text.length > 700 || work.text.split("\n").length > 14);
+  // The largest size at which everything fits, in the page's own unit.
+  for (let size = 3; size >= 1.2; size -= 0.1) {
+    text.style.fontSize = `calc(var(--unit) * ${size})`;
+    if (text.scrollHeight <= text.clientHeight && text.scrollWidth <= text.clientWidth) break;
+  }
+}
+
+document.fonts.addEventListener("loadingdone", () => { shown = ""; }); // Text sizes changed, so fit it again.
+
 function finish() {
   ended = true;
   document.body.dataset.state = "ended";
@@ -49,6 +70,7 @@ async function watch() {
         // "OpenMeet, stop" cancels the clip on the server. Ignore replies older than the clip itself.
         if (playing && asked > playing.since && state.clip !== playing.id) playing.stop();
         show(state);
+        if (!camera) showWork(state.work);
       }
     } catch {
       // Keep the last known screen while the connection recovers.

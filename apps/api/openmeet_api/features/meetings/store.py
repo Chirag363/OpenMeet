@@ -9,7 +9,7 @@ from psycopg.types.json import Jsonb
 from openmeet_api.features.knowledge.store import KnowledgeStore
 from openmeet_api.features.meetings.session import ActiveSessionError, Session
 from openmeet_api.gateway.agents import Profile, RemoteAgent
-from openmeet_api.harness import OPEN, Source, Turn
+from openmeet_api.harness import OPEN, Handover, Source, Turn
 from openmeet_api.jobs.queue import enqueue
 from openmeet_api.transports.base import MeetingEvent, Platform, Status, Utterance
 
@@ -83,7 +83,8 @@ class MeetingStore:
                 (meeting_id,),
             )).fetchall()
             turns = await (await conn.execute(
-                """SELECT id, agent_id, agent, owner, question, text, sources, status, key, created_at, expires_at
+                """SELECT id, agent_id, agent, owner, question, text, sources, status, key, kind, title, created_at,
+                          expires_at
                    FROM turns WHERE meeting_id = %s ORDER BY created_at DESC LIMIT 100""", (meeting_id,),
             )).fetchall()
         latest = next((item for item in questions if item["state"] != "skipped_busy"), None)
@@ -109,6 +110,7 @@ class MeetingStore:
             answer_sources=answer["sources"] if answer else [],
             answer_status=answer_status,
             started_by=str(row["started_by"]) if row["started_by"] else None,
+            handover=Handover(**row["handover"]) if row["handover"] else None,
             agents={str(item["id"]): RemoteAgent(Profile.of(item)) for item in agents},
             turns=[Turn(**item | {"sources": tuple(Source(**source) for source in item["sources"])})
                    for item in reversed(turns)],
@@ -194,16 +196,17 @@ class MeetingStore:
         async with self.db.transaction() as conn:
             added = await conn.execute(
                 """INSERT INTO turns (id, meeting_id, agent_id, agent, owner, question, text, sources, status, key,
-                                      created_at, expires_at)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING""",
+                                      kind, title, created_at, expires_at)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING""",
                 (turn.id, meeting_id, turn.agent_id, turn.agent, turn.owner, turn.question, turn.text,
-                 Jsonb([asdict(source) for source in turn.sources]), turn.status, turn.key, turn.created_at,
-                 turn.expires_at),
+                 Jsonb([asdict(source) for source in turn.sources]), turn.status, turn.key, turn.kind,
+                 turn.title, turn.created_at, turn.expires_at),
             )
             if added.rowcount:
                 return None
             row = await (await conn.execute(
-                """SELECT id, agent_id, agent, owner, question, text, status, key, created_at, expires_at FROM turns
+                """SELECT id, agent_id, agent, owner, question, text, status, key, kind, title, created_at, expires_at
+                   FROM turns
                    WHERE meeting_id = %s AND agent_id = %s AND key = %s""", (meeting_id, turn.agent_id, turn.key),
             )).fetchone()
             return Turn(**row)
@@ -212,6 +215,11 @@ class MeetingStore:
         async with self.db.transaction() as conn:
             await conn.execute(
                 "UPDATE turns SET status = %s, expires_at = %s WHERE id = %s", (turn.status, turn.expires_at, turn.id))
+
+    async def save_handover(self, meeting_id: UUID, handover: Handover | None) -> None:
+        async with self.db.transaction() as conn:
+            await conn.execute("UPDATE meetings SET handover = %s WHERE id = %s",
+                               (Jsonb(asdict(handover)) if handover else None, meeting_id))
 
     async def expire_turns(self) -> None:
         """After a restart nobody is waiting for these any more."""

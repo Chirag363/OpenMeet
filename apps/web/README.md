@@ -8,7 +8,7 @@ Production builds are plain files in `out/`, served by the API, so there is no N
 
 - **`/`** — Product landing page: splash intro, letter-animated hero with the speakerphone that spins and fires a beam on scroll, agent gateway merge, pinned call walkthrough, safety model, self-host tabs, horizontal roadmap, and footer.
 - **`/console`** — Authenticated operator console with light and dark themes and a token sign-in gate. Opens the latest meeting.
-- **`/console?meeting=<id>`**, **`/console/setup`**, **`/console/agents`**, **`/console/knowledge`**, **`/console/connectors`**, **`/console/settings`** — Console pages. Older `?view=` links redirect here.
+- **`/console?meeting=<id>`**, **`/console/setup`**, **`/console/approvals`**, **`/console/agents`**, **`/console/knowledge`**, **`/console/connectors`**, **`/console/settings`** — Console pages. Older `?view=` links redirect here.
 
 ## Signing In
 
@@ -52,6 +52,7 @@ apps/web/
     │   └── ThemeToggle.tsx                  # Light / dark switch for the console
     ├── features/
     │   ├── console/                         # Shared console state, live events, polling, sidebar and header
+    │   ├── actions/                         # Drafted tickets and messages, and their approval
     │   ├── agents/                          # Outside agents: tokens, limits, and approvals in a call
     │   ├── auth/SignInPanel.tsx             # Auth gate with reveal toggle & offline recovery
     │   ├── v2/Speakerphone.tsx              # The speakerphone device shared by landing and console

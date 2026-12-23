@@ -1,7 +1,6 @@
 import asyncio
 import hashlib
 import hmac
-import re
 import secrets
 import time
 from collections import deque
@@ -11,8 +10,10 @@ from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
-from openmeet_api.features.meetings.conversation import addressed_question, asks_to_stop, only_named
+from openmeet_api.features.meetings.conversation import addressed_question, asks_to_stop, calls, only_named
 from openmeet_api.features.meetings.links import meeting_key
+from openmeet_api.gateway.agents import RemoteAgent
+from openmeet_api.harness import EventBus, Turn, without_citations
 from openmeet_api.transports.base import BotSpec, MeetingEvent, MeetingTransport, Platform, Status, StatusChange
 from openmeet_api.transports.base import TransportError, Utterance
 
@@ -29,13 +30,17 @@ class Clip:
     media_type: str = "audio/mpeg"
     id: UUID = field(default_factory=uuid4)
     question_id: str | None = None
+    turn: Turn | None = None
     status: str = "queued"
     expires_at: float = field(default_factory=lambda: time.monotonic() + 60)
 
-    def expire(self) -> None:
-        if self.status in ("queued", "delivered") and time.monotonic() >= self.expires_at:
-            self.data = b""
-            self.status = "expired"
+    @property
+    def active(self) -> bool:
+        return self.status in ("queued", "delivered")
+
+    @property
+    def overdue(self) -> bool:
+        return time.monotonic() >= self.expires_at
 
 
 @dataclass
@@ -72,8 +77,15 @@ class Session:
     answer: str | None = None
     answer_status: str | None = None
     answer_sources: list[dict] = field(default_factory=list)
+    answer_by: str = ""  # Whom the answer speaks for. Blank for OpenMeet itself.
     answer_ms: int | None = None  # From hearing the question to having audio ready.
     sharing: bool = False
+    agents: dict[str, RemoteAgent] = field(default_factory=dict)  # Outside agents sharing this bot.
+    started_by: str | None = None  # The agent that sent the bot. The operator, if blank.
+    addressee: str | None = None  # The agent whose name was last called. Blank means the bot itself.
+    turns: list[Turn] = field(default_factory=list)
+    heard_at: float | None = None
+    announced: Status | None = None  # The last status published to the event bus.
     lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     def __post_init__(self):
@@ -93,11 +105,19 @@ class Session:
 
     @property
     def names(self) -> tuple[str, ...]:
-        return (self.name, *self.aliases)
+        """Everything people can call. The bot's own name comes first."""
+        return (self.name, *self.aliases, *(agent.name for agent in self.agents.values() if agent.available()))
+
+    def called(self, utterance: Utterance) -> str | None:
+        """Which agent was called by name: its ID, blank for the bot itself, or None if nobody was."""
+        for agent in self.agents.values():
+            if agent.available() and calls(utterance, [agent.name]):
+                return agent.id
+        return "" if calls(utterance, (self.name, *self.aliases)) else None
 
     def screen(self) -> dict:
         """The public state of the conversation, for the pages people in the call can see."""
-        clip = self.clip if self.clip and self.clip.status in ("queued", "delivered") else None
+        clip = self.clip if self.clip and self.clip.active else None
         if clip and clip.status == "delivered":
             state = "speaking"
         elif clip or self.answer_status in ("pending", "thinking", "preparing_audio"):
@@ -112,7 +132,8 @@ class Session:
             "state": state,
             "clip": str(clip.id) if clip and clip.status == "delivered" else None,
             "question": self.latest_question,
-            "answer": source_marker.sub("", current).strip() if current else None,
+            "answer": without_citations(current) if current else None,
+            "by": self.answer_by if current else "",
             "sources": self.answer_sources if current else [],
             "captions": [
                 {"speaker": turn.speaker or "Participant", "text": turn.text} for turn in list(self.utterances)[-2:]
@@ -134,17 +155,16 @@ class Session:
             and datetime.now(timezone.utc) - self.created_at >= JOIN_RECOVERY_GRACE
         )
 
-    def take_clip(self) -> tuple[UUID, bytes, str] | None:
+    def take_clip(self) -> Clip | None:
         self.last_agent_poll = time.monotonic()
         if self.clip is None or self.status != Status.LISTENING:
             return None
-        self.clip.expire()
         if self.clip.status != "queued":
             return None
-        audio = self.clip.data
+        taken = replace(self.clip)
         self.clip.data = b""
         self.clip.status = "delivered"
-        return self.clip.id, audio, self.clip.media_type
+        return taken
 
     def detect_question(self, utterance: Utterance) -> tuple[str, str] | None:
         if self.status.terminal or self.leave_requested or utterance.start_seconds < self.latest_question_start:
@@ -157,7 +177,7 @@ class Session:
             if not only_named(utterance, self.names) or self.question_delivery_id:
                 return None
             question = utterance.text.strip()
-        # A question asked while the last answer is still being spoken waits its turn. See LiveReplies.update.
+        # A question asked while the last answer is still being spoken waits its turn. See Floor.update.
         busy = self.question_delivery_id is not None and self.question_delivery_id != self.greeting_id
         return question, "skipped_busy" if busy else "pending"
 
@@ -166,8 +186,12 @@ class Session:
         change = event.content
         if isinstance(change, Utterance):
             self.utterances.append(change)
+            self.heard_at = time.monotonic()
             if question:
                 text, state = question
+                called = self.called(change)
+                if called is not None and state != "skipped_busy":
+                    self.addressee = called
                 self.talking_with = (change.speaker_id, change.start_seconds)
                 if state == "skipped_busy":
                     self.skipped_question = text
@@ -190,31 +214,36 @@ class Session:
             self.status = Status.STOPPING
         if change.reason is not None or not change.status.terminal:
             self.reason = change.reason
-        if self.status != Status.LISTENING and self.clip and self.clip.status == "queued":
-            self.clip.data = b""
-            self.clip.status = "cancelled"
         if self.status.terminal and self.question_delivery_id:
             self.question_delivery_id = None
             self.question_received_at = None
             self.answer_status = "interrupted"
 
 
-source_marker = re.compile(r"\[S([1-9][0-9]*)\]")
-
-
 class ActiveSessionError(Exception):
     pass
+
+
+def digest(meeting_url: str) -> bytes:
+    """The same for every link to one meeting. The link itself is never stored."""
+    return hashlib.sha256(meeting_key(meeting_url).encode()).digest()
 
 
 class TransportProbe:
     """Keep one controlled transport test active per server process."""
 
-    def __init__(self, transport: MeetingTransport, public_url: str, store: "MeetingStore | None" = None):
+    def __init__(self, transport: MeetingTransport, public_url: str, store: "MeetingStore | None" = None,
+                 bus: EventBus | None = None):
         self.transport = transport
         self.public_url = public_url
         self.store = store
+        self.bus = bus or EventBus()
         self.aliases: Callable[[], tuple[str, ...]] = tuple
         self.sessions: dict[UUID, Session] = {}
+
+    @property
+    def active(self) -> Session | None:
+        return next((item for item in self.sessions.values() if not item.status.terminal), None)
 
     async def restore(self):
         if self.store is None:
@@ -236,22 +265,27 @@ class TransportProbe:
             return self.sessions.setdefault(session_id, session)
         return session
 
+    def announce(self, session: Session) -> None:
+        if session.status != session.announced:
+            session.announced = session.status
+            self.bus.publish("meeting.lifecycle", session.id, status=session.status.value, reason=session.reason)
+
     async def start(
         self, session_id: UUID, meeting_url: str, platform: Platform, name: str,
-        knowledge_id: UUID | None = None,
+        knowledge_id: UUID | None = None, started_by: str | None = None,
     ) -> Session:
-        url_digest = hashlib.sha256(meeting_key(meeting_url).encode()).digest()
+        url_digest = digest(meeting_url)
         existing = await self.get(session_id) or self.sessions.get(session_id)
         if existing is not None:
             if existing.url_digest != url_digest or existing.name != name or existing.knowledge_id != knowledge_id:
                 raise ActiveSessionError("This session ID belongs to another request")
             return existing
-        if any(not session.status.terminal for session in self.sessions.values()):
+        if self.active:
             raise ActiveSessionError("Stop the active transport test before starting another")
         if len(self.sessions) >= 8:
             del self.sessions[next(iter(self.sessions))]
 
-        session = Session(session_id, platform, name, url_digest, knowledge_id=knowledge_id)
+        session = Session(session_id, platform, name, url_digest, knowledge_id=knowledge_id, started_by=started_by)
         self.sessions[session_id] = session
         if self.store:
             try:
@@ -287,6 +321,7 @@ class TransportProbe:
                     session.status = Status.JOINING
                 if self.store:
                     await self.store.save(session)
+        self.announce(session)
         return session
 
     async def stop(self, session: Session) -> None:
@@ -302,9 +337,6 @@ class TransportProbe:
             session.leave_in_progress = True
             session.leave_requested = True
             session.status = Status.STOPPING
-            if session.clip and session.clip.status == "queued":
-                session.clip.data = b""
-                session.clip.status = "cancelled"
         try:
             await self.transport.leave(session.bot_id)
         except TransportError as error:
@@ -324,6 +356,7 @@ class TransportProbe:
                     await self.store.save(session)
         finally:
             session.leave_in_progress = False
+            self.announce(session)
 
     async def recover(self, session: Session) -> Session | None:
         if session.status.terminal:
@@ -346,6 +379,7 @@ class TransportProbe:
             if self.store:
                 await self.store.save(failed)
             session.status, session.reason = failed.status, failed.reason
+            self.announce(session)
             return True
 
     async def receive(self, event: MeetingEvent) -> Session | None:
@@ -377,4 +411,10 @@ class TransportProbe:
                     return None
             session.apply(event, received_at, question)
             session.bot_id = event.bot_id
+            if isinstance(event.content, Utterance):
+                said = event.content
+                self.bus.publish("transcript.utterance", session.id, speaker_id=said.speaker_id, speaker=said.speaker,
+                                 text=said.text, start_seconds=said.start_seconds)
+            else:
+                self.announce(session)
             return session

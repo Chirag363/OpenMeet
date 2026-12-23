@@ -1,9 +1,8 @@
 import json
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Sequence
 from typing import NotRequired, TypedDict
 
 import httpx
-from langgraph.graph import END, START, StateGraph
 
 from openmeet_api.core.ai import Endpoint, complete
 from openmeet_api.transports.base import Utterance
@@ -14,15 +13,7 @@ class AnswerInput(TypedDict):
     transcript: Sequence[Utterance]
     previous_answer: str | None
     sources: NotRequired[list[dict]]
-    used: NotRequired[list[str]]  # Filled in with the names of any outside tools the answer drew on.
 
-
-class AnswerState(AnswerInput, total=False):
-    context: str
-    answer: str
-
-
-AskModel = Callable[[str, str], Awaitable[str]]
 
 SYSTEM_PROMPT = (
     "You are OpenMeet, an AI assistant participating in a live meeting. "
@@ -48,42 +39,20 @@ TOOLS_PROMPT = (
 )
 
 
-def build_answer_graph(ask_model: AskModel):
-    def prepare(state: AnswerState) -> dict[str, str]:
-        transcript = state["transcript"][-30:]
-        evidence = [{"speaker": turn.speaker or "Participant", "text": turn.text[-450:]} for turn in transcript]
-        return {
-            "context": json.dumps({
-                "question": state["question"][:2000],
-                "transcript": evidence,
-                "previous_answer": state["previous_answer"],
-                "sources": state.get("sources", []),
-            }, ensure_ascii=False)
-        }
-
-    async def answer(state: AnswerState) -> dict[str, str]:
-        text = (await ask_model(SYSTEM_PROMPT, state["context"])).strip()
-        if not text:
-            raise ValueError("The model returned an empty answer")
-        return {"answer": text[:700]}
-
-    graph = StateGraph(AnswerState, input_schema=AnswerInput)
-    graph.add_node("prepare", prepare)
-    graph.add_node("answer", answer)
-    graph.add_edge(START, "prepare")
-    graph.add_edge("prepare", "answer")
-    graph.add_edge("answer", END)
-    return graph.compile()
-
-
-def answer_graph(client: httpx.AsyncClient, endpoint: Endpoint, toolbox=None):
+async def write_answer(client: httpx.AsyncClient, endpoint: Endpoint, asked: AnswerInput, toolbox=None) -> str:
     toolbox = toolbox if toolbox and toolbox.definitions else None
-
-    async def ask(system: str, context: str) -> str:
-        # Reasoning tokens count against the limit. The prompt keeps the spoken answer itself short.
-        return await complete(
-            client, endpoint, system + TOOLS_PROMPT if toolbox else system, context,
-            max_tokens=2000, timeout=20, toolbox=toolbox,
-        )
-
-    return build_answer_graph(ask)
+    context = json.dumps({
+        "question": asked["question"][:2000],
+        "transcript": [{"speaker": turn.speaker or "Participant", "text": turn.text[-450:]}
+                       for turn in asked["transcript"][-30:]],
+        "previous_answer": asked["previous_answer"],
+        "sources": asked.get("sources", []),
+    }, ensure_ascii=False)
+    # Reasoning tokens count against the limit. The prompt keeps the spoken answer itself short.
+    text = (await complete(
+        client, endpoint, SYSTEM_PROMPT + TOOLS_PROMPT if toolbox else SYSTEM_PROMPT, context,
+        max_tokens=2000, timeout=20, toolbox=toolbox,
+    )).strip()
+    if not text:
+        raise ValueError("The model returned an empty answer")
+    return text[:700]

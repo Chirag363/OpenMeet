@@ -1,18 +1,21 @@
 import asyncio
 import json
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from uuid import uuid4
 
 import httpx
 import pytest
 
+from openmeet_api.features.agent.assistant import Assistant
 from openmeet_api.features.knowledge.content import DocumentError, extract_chunks
 from openmeet_api.core.ai import Endpoint
 from openmeet_api.features.knowledge.embeddings import embed
 from openmeet_api.features.knowledge.pdf import extract_pdf_chunks
 from openmeet_api.features.meetings.conversation import addressed_question, asks_to_stop
 from openmeet_api.features.meetings.links import meeting_key
-from openmeet_api.features.meetings.replies import LiveReplies
+from openmeet_api.features.meetings.floor import Floor
+from openmeet_api.harness import EventBus
 from openmeet_api.features.meetings.session import Session
 from openmeet_api.features.meetings.summary import summarize
 from openmeet_api.transports.base import MeetingEvent, Platform, Status, Utterance
@@ -116,24 +119,33 @@ def test_summary_keeps_unspecified_action_owners_and_dates_empty():
 
 
 @pytest.mark.parametrize("use_knowledge", [False, True])
-def test_live_answers_scope_retrieval_and_voice_citations(use_knowledge):
+def test_live_answers_scope_retrieval_and_voice_citations(use_knowledge, monkeypatch):
     async def run():
         base_id = uuid4()
         calls = []
 
-        async def retrieve(key, selected, question):
-            assert selected == base_id and question == "What retention applies?"
-            calls.append("retrieved")
-            return [{"filename": "Policy.pdf", "page": 3, "text": "Retain for thirty days."}]
+        class Knowledge:
+            async def ready(self, selected, *, for_speech):
+                return selected == base_id and for_speech
 
-        async def answer(key, evidence):
+            async def search(self, selected, vector, model):
+                assert (selected, vector, model) == (base_id, [0.5], "embedder")
+                calls.append("retrieved")
+                return [{"filename": "Policy.pdf", "page": 3, "text": "Retain for thirty days."}]
+
+        async def embed(client, endpoint, texts, *, query):
+            assert texts == ["What retention applies?"] and query
+            return [[0.5]]
+
+        async def complete(client, endpoint, system, context, **options):
+            evidence = json.loads(context)
             if use_knowledge:
                 assert evidence["sources"][0]["text"] == "Retain for thirty days."
                 return "Retain it for thirty days. [S1] [S9]"
             assert evidence["sources"] == []
             return "I don't have that policy."
 
-        async def speak(key, text):
+        async def speak(text):
             assert "[S" not in text
             return b"voice"
 
@@ -147,9 +159,12 @@ def test_live_answers_scope_retrieval_and_voice_citations(use_knowledge):
             knowledge_id=base_id if use_knowledge else None,
             latest_question="What retention applies?", question_delivery_id="valid-delivery",
         )
-        replies = LiveReplies(answer, speak, retrieve=retrieve, save_answer=save)
-        replies.update(session, "example-key")
-        await replies.tasks[session.id]
+        monkeypatch.setattr("openmeet_api.features.agent.assistant.embed", embed)
+        monkeypatch.setattr("openmeet_api.features.agent.answer.complete", complete)
+        keys = SimpleNamespace(ai=SimpleNamespace(chat=None), embedding=SimpleNamespace(model="embedder"))
+        floor = Floor(Assistant(None, keys, knowledge=Knowledge()), speak, EventBus(), save_answer=save)
+        floor.update(session)
+        await floor.tasks[session.id]
         assert session.answer_status == "ready"
         assert session.clip and session.clip.data == b"voice"
         assert calls == (["retrieved"] if use_knowledge else [])

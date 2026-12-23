@@ -3,6 +3,7 @@ from pathlib import Path
 
 MAX_UPLOAD = 5 * 1024 * 1024
 MAX_TEXT = 300_000
+PIECE, OVERLAP = 1150, 180
 FORMATS = {".pdf", ".md", ".txt"}
 
 
@@ -31,10 +32,19 @@ def extract_chunks(filename: str, contents: bytes) -> list[tuple[int | None, str
     return split_pages([(None, text)])
 
 
-def split_pages(pages) -> list[tuple[int | None, str]]:
-    from langchain_text_splitters import RecursiveCharacterTextSplitter
+def split_text(text: str) -> list[str]:
+    """Pieces of at most PIECE characters that end at a paragraph, line, or word, and overlap a little."""
+    pieces, start = [], 0
+    while len(text) - start > PIECE:
+        window = text[start:start + PIECE]
+        breaks = (window.rfind(mark) for mark in ("\n\n", "\n", " "))
+        end = start + next((at for at in breaks if at > PIECE // 2), PIECE)
+        pieces.append(text[start:end].strip())
+        start = max(end - OVERLAP, text.find(" ", end - OVERLAP, end) + 1)  # Start on a whole word if there is one.
+    return [piece for piece in [*pieces, text[start:].strip()] if piece]
 
-    splitter = RecursiveCharacterTextSplitter(chunk_size=1150, chunk_overlap=180)
+
+def split_pages(pages) -> list[tuple[int | None, str]]:
     result = []
     size = 0
     for page, text in pages:
@@ -42,7 +52,7 @@ def split_pages(pages) -> list[tuple[int | None, str]]:
         size += len(text)
         if size > MAX_TEXT:
             raise DocumentError("Split this document into files with at most 300,000 text characters.")
-        result.extend((page, chunk) for chunk in splitter.split_text(text) if chunk.strip())
+        result.extend((page, chunk) for chunk in split_text(text))
     if not result:
         raise DocumentError("Upload a document that contains selectable text.")
     if len(result) > 400:

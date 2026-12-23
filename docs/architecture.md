@@ -116,10 +116,13 @@ flowchart LR
 ### How it fits together
 - **One interface.** The built-in assistant and outside agents both implement `MeetingAgent` in `harness.py`. The floor gives either of them a question and gets a reply back.
 - **One bot.** Agents that join the same link share it. Each attaches and detaches separately. A bot that an agent sent leaves with the last agent.
-- **One voice.** Everything spoken goes through a queue, one at a time and in a pause. Direct questions go first. Requests expire, and "stop" clears whatever is being said.
+- **One voice.** Everything spoken goes through a queue, one at a time and in a pause. Whoever is talking goes first, then direct questions, then requests, then OpenMeet's own offers. Requests expire, and "stop" clears whatever is being said.
 - **Attribution.** An outside agent's words start with its name and who it speaks for, aloud and on the tile.
 - **Changes need approval.** Agents only draft changes to other apps. One approval in the console runs a draft once, with the fields shown there. Composio sessions used for changes are limited to a short list of tools.
 - **Private lookups.** An answer based on the operator's own accounts waits for approval in the console before it is spoken.
+- **Notes nobody asked for.** When enabled, OpenMeet looks up a new topic once, with read-only tools, and shows what it finds only in the console. The spoken offer is a fixed sentence that says nothing about the note.
+- **Handover.** An agent can answer for someone who stepped out. It gets their brief and no lookup tools of OpenMeet's. The call is told when this starts and stops.
+- **Finished work.** An agent can ask to show text on the shared screen. It always needs approval.
 - **Live events.** The console and agents follow a stream (SSE) that replays what was missed after a dropped connection. History is kept in memory, so after an API restart listeners are told to read the state again.
 
 A2A is not built. No agent we support needs it yet.

@@ -1,39 +1,10 @@
-x-backend: &backend
-  build: ./apps/api
-  init: true
-  environment:
-    OPENMEET_ADMIN_TOKEN: ${OPENMEET_ADMIN_TOKEN:?Set the operator token in .env}
-    OPENMEET_ENCRYPTION_KEY: ${OPENMEET_ENCRYPTION_KEY:?Set the encryption key in .env}
-    OPENMEET_PUBLIC_URL: ${OPENMEET_PUBLIC_URL:?Set the public HTTPS callback origin in .env}
-    OPENMEET_DATABASE_URL: host=db dbname=openmeet user=openmeet
-    OPENMEET_CREDENTIALS_FILE: /var/lib/openmeet/provider-keys.bin
-    OPENMEET_ENABLE_KNOWLEDGE: ${OPENMEET_ENABLE_KNOWLEDGE:-1}
-    PGPASSWORD: ${OPENMEET_DB_PASSWORD:?Set the database password in .env}
-    RECALL_REGION: ${RECALL_REGION:-us-west-2}
-    RECALL_API_KEY: ${RECALL_API_KEY:-}
-    RECALL_WEBHOOK_SECRET: ${RECALL_WEBHOOK_SECRET:-}
-    RECALL_LEGACY_LIFECYCLE_SECRET: ${RECALL_LEGACY_LIFECYCLE_SECRET:-}
-    OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-    GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-    META_API_KEY: ${META_API_KEY:-}
-    OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
-    OPENMEET_CHAT_MODEL: ${OPENMEET_CHAT_MODEL:-}
-    OPENMEET_SPEECH_MODEL: ${OPENMEET_SPEECH_MODEL:-}
-  volumes:
-    - credentials:/var/lib/openmeet
-  depends_on:
-    db:
-      condition: service_healthy
-  restart: unless-stopped
-
 services:
   db:
     image: pgvector/pgvector:0.8.7-pg18
     environment:
       POSTGRES_USER: openmeet
       POSTGRES_DB: openmeet
-      POSTGRES_PASSWORD: ${OPENMEET_DB_PASSWORD:?Set the database password in .env}
+      POSTGRES_PASSWORD: ${OPENMEET_DB_PASSWORD:?Run ./bin/openmeet setup first}
     volumes:
       - postgres:/var/lib/postgresql
     healthcheck:
@@ -43,8 +14,33 @@ services:
       retries: 20
       start_period: 10s
     restart: unless-stopped
+
+  # The API, the console, and background jobs, in one process.
   api:
-    <<: *backend
+    build: .
+    init: true
+    environment:
+      OPENMEET_ADMIN_TOKEN: ${OPENMEET_ADMIN_TOKEN:?Run ./bin/openmeet setup first}
+      OPENMEET_ENCRYPTION_KEY: ${OPENMEET_ENCRYPTION_KEY:?Run ./bin/openmeet setup first}
+      OPENMEET_PUBLIC_URL: ${OPENMEET_PUBLIC_URL:?Run ./bin/openmeet setup first}
+      OPENMEET_CONSOLE_HOSTS: ${OPENMEET_CONSOLE_HOSTS:-}
+      OPENMEET_DATABASE_URL: host=db dbname=openmeet user=openmeet
+      OPENMEET_CREDENTIALS_FILE: /var/lib/openmeet/provider-keys.bin
+      OPENMEET_ENABLE_KNOWLEDGE: ${OPENMEET_ENABLE_KNOWLEDGE:-1}
+      PGPASSWORD: ${OPENMEET_DB_PASSWORD:?Run ./bin/openmeet setup first}
+      RECALL_REGION: ${RECALL_REGION:-us-west-2}
+      RECALL_API_KEY: ${RECALL_API_KEY:-}
+      RECALL_WEBHOOK_SECRET: ${RECALL_WEBHOOK_SECRET:-}
+      RECALL_LEGACY_LIFECYCLE_SECRET: ${RECALL_LEGACY_LIFECYCLE_SECRET:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      META_API_KEY: ${META_API_KEY:-}
+      OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
+      OPENMEET_CHAT_MODEL: ${OPENMEET_CHAT_MODEL:-}
+      OPENMEET_SPEECH_MODEL: ${OPENMEET_SPEECH_MODEL:-}
+    volumes:
+      - credentials:/var/lib/openmeet
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:
@@ -52,22 +48,30 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
-  worker:
-    <<: *backend
-    command: ["python", "-m", "openmeet_api.worker"]
-  dashboard:
-    build: ./apps/web
-    init: true
-    environment:
-      OPENMEET_BACKEND_URL: http://api:8000
-      OPENMEET_DASHBOARD_HTTPS: ${OPENMEET_DASHBOARD_HTTPS:-0}
-    ports:
-      - "127.0.0.1:3000:3000"
     depends_on:
-      api:
+      db:
         condition: service_healthy
+    restart: unless-stopped
+
+  # How Recall reaches this server. `./bin/openmeet setup` picks one through COMPOSE_PROFILES in .env.
+  tunnel: # A free temporary address. It changes when this container is recreated.
+    profiles: [tunnel]
+    image: cloudflare/cloudflared:2026.12.0
+    command: tunnel --no-autoupdate --url http://api:8000
+    restart: unless-stopped
+
+  caddy: # Your own domain, with an automatic HTTPS certificate.
+    profiles: [domain]
+    image: caddy:2-alpine
+    command: caddy reverse-proxy --from ${OPENMEET_PUBLIC_URL} --to api:8000
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy:/data
     restart: unless-stopped
 
 volumes:
   postgres:
   credentials:
+  caddy:

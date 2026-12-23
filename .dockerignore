@@ -1,0 +1,13 @@
+*
+!apps/api/openmeet_api
+!apps/api/migrations
+!apps/api/pyproject.toml
+!apps/api/uv.lock
+!apps/web
+**/node_modules
+**/.next
+**/out
+**/.env*
+**/__pycache__
+**/*.tsbuildinfo
+**/.mcp.json

@@ -1,19 +1,28 @@
 #!/usr/bin/env python3
-"""Operate an existing OpenMeet installation from a terminal."""
+"""Set up and operate OpenMeet from a terminal."""
 
 import argparse
+import base64
 import getpass
 import http.client
 import json
 import os
+import re
+import secrets
+import subprocess
 import sys
+import time
 import warnings
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from uuid import UUID, uuid4
 
 
+ROOT = Path(__file__).resolve().parents[1]
+ENV = ROOT / ".env"
+TUNNEL = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
 TERMINAL = {"ended", "failed"}
 STATUS_FIELDS = (
     "id", "name", "platform", "status", "reason", "provider_bot_id", "agent_ready",
@@ -91,12 +100,119 @@ class Client:
             raise CliError("The API did not return a valid JSON response.") from None
 
 
+def read_env():
+    lines = ENV.read_text().splitlines() if ENV.exists() else []
+    pairs = (line.split("=", 1) for line in lines if "=" in line and not line.lstrip().startswith("#"))
+    return {name.strip(): value.strip().strip("\"'") for name, value in pairs}
+
+
+def write_env(changes):
+    """Change only these settings. Comments and everything else in .env stay as they are."""
+    lines = (ENV if ENV.exists() else ROOT / ".env.example").read_text().splitlines()
+    for name, value in changes.items():
+        at = next((i for i, line in enumerate(lines) if line.split("=", 1)[0].strip() == name), None)
+        if at is None:
+            lines.append(f"{name}={value}")
+        else:
+            lines[at] = f"{name}={value}"
+    fresh = ENV.with_name(".env.new")
+    fresh.touch(mode=0o600)
+    fresh.write_text("\n".join(lines) + "\n")
+    os.replace(fresh, ENV)
+
+
+def compose(*args, capture=False):
+    try:
+        done = subprocess.run(["docker", "compose", *args], cwd=ROOT, text=True, check=True,
+                              stdout=subprocess.PIPE if capture else None, stderr=subprocess.STDOUT if capture else None)
+    except FileNotFoundError:
+        raise CliError("Install Docker with Compose first: https://docs.docker.com/get-docker/") from None
+    except subprocess.CalledProcessError as error:
+        if capture and error.stdout:
+            print(error.stdout, file=sys.stderr)
+        raise CliError(f"`docker compose {args[0]}` failed. See the messages above.") from None
+    return done.stdout
+
+
+def https_origin(value):
+    value = value.strip().lower()
+    url = urlsplit(value if "://" in value else f"https://{value}")
+    if url.scheme != "https" or not re.fullmatch(r"[a-z0-9.-]+\.[a-z0-9-]+(:\d+)?", url.netloc) or url.path not in ("", "/"):
+        raise CliError("Enter a domain such as meet.example.com, without a path.")
+    return f"https://{url.netloc}"
+
+
+def choose_address(args, current):
+    """Returns the Compose profile that makes this server reachable, and its address if known."""
+    if args.tunnel:
+        return "tunnel", None
+    if args.domain:
+        return "domain", https_origin(args.domain)
+    if args.public_url:
+        return "", https_origin(args.public_url)
+    if current.get("OPENMEET_PUBLIC_URL"):  # Run again: keep the choice, and refresh a temporary address.
+        profile = current.get("COMPOSE_PROFILES", "")
+        return profile, None if profile == "tunnel" else current["OPENMEET_PUBLIC_URL"]
+    if not sys.stdin.isatty():
+        raise CliError("Choose one of --tunnel, --domain, or --public-url.")
+    print("Recall.ai needs an HTTPS address to reach this server.\n"
+          "  1. A free temporary address. Good for trying it out\n"
+          "  2. My own domain, already pointing at this server\n"
+          "  3. An HTTPS proxy or tunnel I run myself")
+    choice = input("Choose 1, 2, or 3 [1]: ").strip() or "1"
+    if choice == "1":
+        return "tunnel", None
+    if choice not in ("2", "3"):
+        raise CliError("Enter 1, 2, or 3.")
+    return "domain" if choice == "2" else "", https_origin(input("Address: "))
+
+
+def temporary_address():
+    # The domain is unknown until the tunnel is up, and Compose will not start anything without a value.
+    write_env({"OPENMEET_PUBLIC_URL": read_env().get("OPENMEET_PUBLIC_URL") or "https://pending.invalid"})
+    compose("--profile", "tunnel", "up", "-d", "tunnel")
+    for _ in range(30):
+        # A restarted tunnel gets a new address, so the last one counts.
+        if found := TUNNEL.findall(compose("logs", "--no-log-prefix", "tunnel", capture=True)):
+            return found[-1]
+        time.sleep(1)
+    raise CliError("The tunnel did not get an address. Check `docker compose logs tunnel`.")
+
+
+def setup(args):
+    current = read_env()
+    profile, address = choose_address(args, current)
+    new = {
+        "OPENMEET_ADMIN_TOKEN": secrets.token_urlsafe(32),
+        "OPENMEET_DB_PASSWORD": secrets.token_urlsafe(32),
+        "OPENMEET_ENCRYPTION_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
+    }
+    write_env({name: value for name, value in new.items() if not current.get(name)} | {"COMPOSE_PROFILES": profile})
+    write_env({"OPENMEET_PUBLIC_URL": address or temporary_address()})
+    if args.no_start:
+        print("Wrote .env. Start OpenMeet with: docker compose up -d --build")
+        return 0
+    print("Building and starting OpenMeet. The first time takes a few minutes.", flush=True)
+    compose("up", "-d", "--build", "--wait", "--remove-orphans")
+    saved = read_env()
+    print(f"\nOpenMeet is running.\n\n  Console         http://localhost:8000/console\n"
+          f"  Operator token  {saved['OPENMEET_ADMIN_TOKEN']}\n  Public address  {saved['OPENMEET_PUBLIC_URL']}\n\n"
+          "Sign in and follow the steps. The token is also in .env.")
+    return 0
+
+
 def parse_args():
-    parser = argparse.ArgumentParser(description="Join and manage an OpenMeet meeting.")
+    parser = argparse.ArgumentParser(description="Set up OpenMeet, and join and manage meetings.")
     parser.add_argument("--api-url", default=os.getenv("OPENMEET_API_URL") or "http://127.0.0.1:8000",
                         help="OpenMeet API origin (default: OPENMEET_API_URL or local port 8000)")
     parser.add_argument("--json", action="store_true", help="Write meeting status as JSON")
     commands = parser.add_subparsers(dest="command", required=True)
+    prepare = commands.add_parser("setup", help="Create .env and start OpenMeet. Run it again to refresh a temporary address")
+    address = prepare.add_mutually_exclusive_group()
+    address.add_argument("--tunnel", action="store_true", help="Use a free temporary public address")
+    address.add_argument("--domain", help="Use your own domain, with an automatic HTTPS certificate")
+    address.add_argument("--public-url", help="Use an HTTPS address you already forward to port 8000")
+    prepare.add_argument("--no-start", action="store_true", help="Write .env without starting OpenMeet")
     join = commands.add_parser("join", help="Send the bot to a Google Meet or Zoom meeting")
     join.add_argument("--url-stdin", action="store_true", help="Read the meeting link from stdin")
     join.add_argument("--name", default="OpenMeet", help="Bot display name")
@@ -172,8 +288,12 @@ def run(args, client):
 def main():
     args = parse_args()
     try:
+        if args.command == "setup":
+            return setup(args)
         origin = api_origin(args.api_url)
         token = os.getenv("OPENMEET_ADMIN_TOKEN")
+        if not token and urlsplit(origin).hostname in {"localhost", "127.0.0.1", "::1"}:
+            token = read_env().get("OPENMEET_ADMIN_TOKEN")  # The installation this script belongs to.
         if not token and sys.stdin.isatty():
             token = hidden_input("OpenMeet operator token: ")
         if not token or any(not 33 <= ord(char) <= 126 for char in token):

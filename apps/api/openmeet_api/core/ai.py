@@ -47,6 +47,9 @@ class AI:
 
 
 MAX_TOOL_ROUNDS = 4
+# Providers list everything they serve. A model whose name has one of these cannot write a chat answer.
+NOT_CHAT = ("embed", "tts", "whisper", "transcribe", "audio", "realtime", "image", "dall-e", "imagen", "veo", "sora",
+            "moderation", "aqa", "live")
 
 
 async def complete(
@@ -84,6 +87,16 @@ async def complete(
                 "content": await toolbox.run(call["function"]["name"], call["function"]["arguments"]),
             })
     return message.get("content") or ""
+
+
+async def chat_models(client: httpx.AsyncClient, endpoint: Endpoint) -> list[str]:
+    headers = {"Authorization": f"Bearer {endpoint.key}"} if endpoint.key else {}
+    if endpoint.provider == "anthropic":  # Its model list is not part of the OpenAI-compatible API.
+        headers = {"x-api-key": endpoint.key, "anthropic-version": "2023-06-01"}
+    response = await client.get(f"{endpoint.base_url}/models", headers=headers, timeout=10)
+    response.raise_for_status()
+    names = {item["id"].removeprefix("models/") for item in response.json()["data"]}
+    return sorted(name for name in names if not any(word in name.lower() for word in NOT_CHAT))
 
 
 def explain(error: Exception) -> str:

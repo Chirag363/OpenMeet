@@ -231,7 +231,7 @@ def test_status_updates_without_a_lifecycle_webhook(monkeypatch):
     session = SimpleNamespace(status=Status.JOINING)
 
     class Probe:
-        sessions = {"one": session}
+        active = session
 
         async def recover(self, item):
             item.status = Status.LISTENING
@@ -245,7 +245,11 @@ def test_status_updates_without_a_lifecycle_webhook(monkeypatch):
             raise error
 
     monkeypatch.setattr("openmeet_api.main.asyncio.sleep", sleep)
-    replies = SimpleNamespace(update=lambda item, ai: updates.append(item.status))
+    floor = SimpleNamespace(update=lambda item: updates.append(item.status))
+
+    async def stay(_):
+        return False
+
     with pytest.raises(asyncio.CancelledError):
-        asyncio.run(reconcile_meetings(Probe(), replies, SimpleNamespace(ai=None)))
+        asyncio.run(reconcile_meetings(Probe(), floor, SimpleNamespace(leave_if_empty=stay)))
     assert updates == [Status.LISTENING]

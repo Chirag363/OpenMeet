@@ -31,7 +31,9 @@ updates:
           - "patch"
 
   - package-ecosystem: "docker"
-    directory: "/"
+    directories:
+      - "/"
+      - "/apps/coder"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 2

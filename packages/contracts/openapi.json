@@ -1856,6 +1856,926 @@
         }
       }
     },
+    "/transport/tasks": {
+      "get": {
+        "summary": "List Tasks",
+        "operationId": "list_tasks_transport_tasks_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Meeting Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Task"
+                  },
+                  "title": "Response List Tasks Transport Tasks Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transport/tasks/{task_id}/change": {
+      "post": {
+        "summary": "Change Task",
+        "description": "Pass on a change, or the answer to its question. One that has ended starts again with it.",
+        "operationId": "change_task_transport_tasks__task_id__change_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Words"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transport/tasks/{task_id}/retry": {
+      "post": {
+        "summary": "Retry Task",
+        "operationId": "retry_task_transport_tasks__task_id__retry_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transport/tasks/{task_id}/stop": {
+      "post": {
+        "summary": "Stop Task",
+        "operationId": "stop_task_transport_tasks__task_id__stop_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transport/tasks/{task_id}/approve": {
+      "post": {
+        "summary": "Approve Task",
+        "description": "Publish the change under review.",
+        "operationId": "approve_task_transport_tasks__task_id__approve_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transport/tasks/{task_id}/keep": {
+      "post": {
+        "summary": "Keep Agent",
+        "description": "Save the temporary agent of a task as a specialist, with the same tools.",
+        "operationId": "keep_agent_transport_tasks__task_id__keep_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Specialist"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transport/specialists": {
+      "get": {
+        "summary": "List Specialists",
+        "operationId": "list_specialists_transport_specialists_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Crew"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Add Specialist",
+        "operationId": "add_specialist_transport_specialists_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSpecialist"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Specialist"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/transport/specialists/{specialist_id}": {
+      "put": {
+        "summary": "Change Specialist",
+        "description": "Work that has already started keeps the instructions it began with.",
+        "operationId": "change_specialist_transport_specialists__specialist_id__put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "specialist_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Specialist Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpecialistInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Specialist"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove Specialist",
+        "operationId": "remove_specialist_transport_specialists__specialist_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "specialist_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Specialist Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deleted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runner/claim": {
+      "post": {
+        "summary": "Claim Task",
+        "operationId": "claim_task_runner_claim_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RunnerTask"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Claim Task Runner Claim Post"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/runner/tasks/{task_id}": {
+      "post": {
+        "summary": "Check In",
+        "description": "The service calls this every few seconds. The reply says whether to go on, and what people added.",
+        "operationId": "check_in_runner_tasks__task_id__post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerNews"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runner/tasks/{task_id}/finish": {
+      "post": {
+        "summary": "Finish Task",
+        "operationId": "finish_task_runner_tasks__task_id__finish_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Ending"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerNews"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transport/outcomes": {
+      "get": {
+        "summary": "List Outcomes",
+        "description": "One meeting's, or the latest word on each matter across all meetings.",
+        "operationId": "list_outcomes_transport_outcomes_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Meeting Id"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "decision",
+                    "commitment",
+                    "question",
+                    "risk"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "",
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcomes"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transport/outcomes/{outcome_id}": {
+      "post": {
+        "summary": "Change Outcome",
+        "operationId": "change_outcome_transport_outcomes__outcome_id__post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "outcome_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Outcome Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Change"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove Outcome",
+        "operationId": "remove_outcome_transport_outcomes__outcome_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "outcome_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Outcome Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deleted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transport/outcomes/{outcome_id}/check": {
+      "post": {
+        "summary": "Check Outcome",
+        "description": "Ask the app now whether the linked ticket is finished.",
+        "operationId": "check_outcome_transport_outcomes__outcome_id__check_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "outcome_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Outcome Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transport/outcomes/{outcome_id}/look": {
+      "post": {
+        "summary": "Look For Work",
+        "description": "Search the connected apps for the ticket or pull request that does this.",
+        "operationId": "look_for_work_transport_outcomes__outcome_id__look_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "outcome_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Outcome Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transport/outcomes/{outcome_id}/ticket": {
+      "post": {
+        "summary": "Draft Ticket",
+        "operationId": "draft_ticket_transport_outcomes__outcome_id__ticket_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "outcome_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Outcome Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/transport/agents": {
       "get": {
         "summary": "List Agents",
@@ -2838,7 +3758,6 @@
             "title": "Due"
           }
         },
-        "additionalProperties": false,
         "type": "object",
         "required": [
           "task",
@@ -3322,6 +4241,119 @@
         ],
         "title": "BaseInput"
       },
+      "Change": {
+        "properties": {
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "done"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
+          },
+          "due": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "pattern": "^(https?://\\S+)?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Change"
+      },
+      "CheckIn": {
+        "properties": {
+          "progress": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Progress",
+            "default": ""
+          },
+          "question": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Question",
+            "default": ""
+          },
+          "state": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "propertyNames": {
+              "maxLength": 40
+            },
+            "type": "object",
+            "title": "State",
+            "default": {}
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CheckIn"
+      },
       "ComposioStatus": {
         "properties": {
           "configured": {
@@ -3472,6 +4504,28 @@
         ],
         "title": "ConnectorStatus"
       },
+      "Crew": {
+        "properties": {
+          "specialists": {
+            "items": {
+              "$ref": "#/components/schemas/Specialist"
+            },
+            "type": "array",
+            "title": "Specialists"
+          },
+          "coder_ready": {
+            "type": "boolean",
+            "title": "Coder Ready"
+          }
+        },
+        "type": "object",
+        "required": [
+          "specialists",
+          "coder_ready"
+        ],
+        "title": "Crew",
+        "description": "Whom the main agent can give work to, and whether the coding service is running."
+      },
       "Deleted": {
         "properties": {
           "deleted": {
@@ -3520,6 +4574,67 @@
           "error"
         ],
         "title": "Document"
+      },
+      "Ending": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "done",
+              "review",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "result": {
+            "type": "string",
+            "maxLength": 8000,
+            "title": "Result"
+          },
+          "link": {
+            "type": "string",
+            "maxLength": 500,
+            "pattern": "^(https://\\S+)?$",
+            "title": "Link",
+            "default": ""
+          },
+          "preview": {
+            "type": "string",
+            "maxLength": 500,
+            "pattern": "^(https://\\S+)?$",
+            "title": "Preview",
+            "default": ""
+          },
+          "state": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "propertyNames": {
+              "maxLength": 40
+            },
+            "type": "object",
+            "title": "State",
+            "default": {}
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "result"
+        ],
+        "title": "Ending"
       },
       "HTTPValidationError": {
         "properties": {
@@ -3708,7 +4823,6 @@
             "title": "Action Items"
           }
         },
-        "additionalProperties": false,
         "type": "object",
         "required": [
           "overview",
@@ -3716,6 +4830,66 @@
           "action_items"
         ],
         "title": "MeetingSummary"
+      },
+      "Mention": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "meeting_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Meeting Id"
+          },
+          "met_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Met At"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "decision",
+              "commitment",
+              "question",
+              "risk"
+            ],
+            "title": "Kind"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "said_by": {
+            "type": "string",
+            "title": "Said By"
+          },
+          "at_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "meeting_id",
+          "met_at",
+          "kind",
+          "text",
+          "said_by",
+          "at_seconds"
+        ],
+        "title": "Mention",
+        "description": "The same matter in another meeting."
       },
       "Message": {
         "properties": {
@@ -3816,6 +4990,287 @@
           "name"
         ],
         "title": "NewKnowledgeBase"
+      },
+      "NewSpecialist": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "^\\w[\\w -]*$",
+            "title": "Name"
+          },
+          "purpose": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Purpose"
+          },
+          "instructions": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Instructions"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tools",
+            "default": []
+          },
+          "repository": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^([\\w.-]+/[\\w.-]+)?$",
+            "title": "Repository",
+            "default": ""
+          },
+          "minutes": {
+            "type": "integer",
+            "maximum": 120.0,
+            "minimum": 1.0,
+            "title": "Minutes",
+            "default": 10
+          },
+          "max_tokens": {
+            "type": "integer",
+            "maximum": 5000000.0,
+            "minimum": 10000.0,
+            "title": "Max Tokens",
+            "default": 300000
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "tools",
+              "code"
+            ],
+            "title": "Kind",
+            "default": "tools"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "purpose",
+          "instructions"
+        ],
+        "title": "NewSpecialist"
+      },
+      "Outcome": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "meeting_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Meeting Id"
+          },
+          "met_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Met At"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "decision",
+              "commitment",
+              "question",
+              "risk"
+            ],
+            "title": "Kind"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "said_by": {
+            "type": "string",
+            "title": "Said By"
+          },
+          "at_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At Seconds"
+          },
+          "platform": {
+            "$ref": "#/components/schemas/Platform"
+          },
+          "topic": {
+            "type": "string",
+            "title": "Topic"
+          },
+          "quote": {
+            "type": "string",
+            "title": "Quote"
+          },
+          "owner": {
+            "type": "string",
+            "title": "Owner"
+          },
+          "due": {
+            "type": "string",
+            "title": "Due"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "done"
+            ],
+            "title": "Status"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          },
+          "closed_in": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed In"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "link": {
+            "type": "string",
+            "title": "Link"
+          },
+          "ticket": {
+            "type": "string",
+            "title": "Ticket"
+          },
+          "action_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action Status"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          },
+          "earlier": {
+            "items": {
+              "$ref": "#/components/schemas/Mention"
+            },
+            "type": "array",
+            "title": "Earlier"
+          },
+          "later": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Mention"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "meeting_id",
+          "met_at",
+          "kind",
+          "text",
+          "said_by",
+          "at_seconds",
+          "platform",
+          "topic",
+          "quote",
+          "owner",
+          "due",
+          "status",
+          "note",
+          "closed_in",
+          "checked_at",
+          "link",
+          "ticket",
+          "action_status",
+          "task",
+          "earlier",
+          "later"
+        ],
+        "title": "Outcome",
+        "description": "A decision, commitment, open question, or risk. Who said it and when come from the captions."
+      },
+      "Outcomes": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Outcome"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "can_draft": {
+            "type": "boolean",
+            "title": "Can Draft"
+          },
+          "can_look": {
+            "type": "boolean",
+            "title": "Can Look"
+          },
+          "everyone": {
+            "type": "boolean",
+            "title": "Everyone"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "can_draft",
+          "can_look",
+          "everyone"
+        ],
+        "title": "Outcomes"
       },
       "Person": {
         "properties": {
@@ -4101,6 +5556,109 @@
           "interrupts"
         ],
         "title": "ReplayedNote"
+      },
+      "RunnerNews": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "news": {
+            "items": {
+              "$ref": "#/components/schemas/TaskNote"
+            },
+            "type": "array",
+            "title": "News"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "news"
+        ],
+        "title": "RunnerNews"
+      },
+      "RunnerTask": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "request": {
+            "type": "string",
+            "title": "Request"
+          },
+          "instructions": {
+            "type": "string",
+            "title": "Instructions"
+          },
+          "repository": {
+            "type": "string",
+            "title": "Repository"
+          },
+          "minutes": {
+            "type": "integer",
+            "title": "Minutes"
+          },
+          "captions": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Captions"
+          },
+          "log": {
+            "items": {
+              "$ref": "#/components/schemas/TaskNote"
+            },
+            "type": "array",
+            "title": "Log"
+          },
+          "approved": {
+            "type": "boolean",
+            "title": "Approved"
+          },
+          "state": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "State"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "request",
+          "instructions",
+          "repository",
+          "minutes",
+          "captions",
+          "log",
+          "approved",
+          "state"
+        ],
+        "title": "RunnerTask",
+        "description": "What the coding service needs for one task."
       },
       "ServerInput": {
         "properties": {
@@ -4583,6 +6141,137 @@
         ],
         "title": "SignedIn"
       },
+      "Specialist": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "tools",
+              "code",
+              "temporary"
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "purpose": {
+            "type": "string",
+            "title": "Purpose"
+          },
+          "instructions": {
+            "type": "string",
+            "title": "Instructions"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tools"
+          },
+          "repository": {
+            "type": "string",
+            "title": "Repository"
+          },
+          "minutes": {
+            "type": "integer",
+            "title": "Minutes"
+          },
+          "max_tokens": {
+            "type": "integer",
+            "title": "Max Tokens"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "purpose",
+          "instructions",
+          "tools",
+          "repository",
+          "minutes",
+          "max_tokens",
+          "enabled"
+        ],
+        "title": "Specialist"
+      },
+      "SpecialistInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "^\\w[\\w -]*$",
+            "title": "Name"
+          },
+          "purpose": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Purpose"
+          },
+          "instructions": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Instructions"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tools",
+            "default": []
+          },
+          "repository": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^([\\w.-]+/[\\w.-]+)?$",
+            "title": "Repository",
+            "default": ""
+          },
+          "minutes": {
+            "type": "integer",
+            "maximum": 120.0,
+            "minimum": 1.0,
+            "title": "Minutes",
+            "default": 10
+          },
+          "max_tokens": {
+            "type": "integer",
+            "maximum": 5000000.0,
+            "minimum": 10000.0,
+            "title": "Max Tokens",
+            "default": 300000
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "purpose",
+          "instructions"
+        ],
+        "title": "SpecialistInput"
+      },
       "SpokenAnswers": {
         "properties": {
           "allow_spoken_answers": {
@@ -4658,6 +6347,169 @@
           "failed"
         ],
         "title": "Status"
+      },
+      "Task": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "meeting_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meeting Id"
+          },
+          "runner": {
+            "type": "string",
+            "enum": [
+              "openmeet",
+              "code",
+              "agent"
+            ],
+            "title": "Runner"
+          },
+          "agent": {
+            "type": "string",
+            "title": "Agent"
+          },
+          "temporary": {
+            "type": "boolean",
+            "title": "Temporary"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "request": {
+            "type": "string",
+            "title": "Request"
+          },
+          "asked_by": {
+            "type": "string",
+            "title": "Asked By"
+          },
+          "in_call": {
+            "type": "boolean",
+            "title": "In Call"
+          },
+          "private": {
+            "type": "boolean",
+            "title": "Private"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "waiting",
+              "review",
+              "done",
+              "failed",
+              "stopped"
+            ],
+            "title": "Status"
+          },
+          "log": {
+            "items": {
+              "$ref": "#/components/schemas/TaskNote"
+            },
+            "type": "array",
+            "title": "Log"
+          },
+          "result": {
+            "type": "string",
+            "title": "Result"
+          },
+          "link": {
+            "type": "string",
+            "title": "Link"
+          },
+          "preview": {
+            "type": "string",
+            "title": "Preview"
+          },
+          "tokens": {
+            "type": "integer",
+            "title": "Tokens"
+          },
+          "drafts": {
+            "type": "integer",
+            "title": "Drafts"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "meeting_id",
+          "runner",
+          "agent",
+          "temporary",
+          "title",
+          "request",
+          "asked_by",
+          "in_call",
+          "private",
+          "status",
+          "log",
+          "result",
+          "link",
+          "preview",
+          "tokens",
+          "drafts",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "Task",
+        "description": "Work in the background. `runner` is who does it: OpenMeet, the coding service, or an outside agent."
+      },
+      "TaskNote": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "progress",
+              "question",
+              "answer",
+              "change",
+              "approved"
+            ],
+            "title": "Kind"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "kind",
+          "text"
+        ],
+        "title": "TaskNote"
       },
       "ToolServer": {
         "properties": {
@@ -4820,6 +6672,22 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "Words": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "Words"
       }
     },
     "securitySchemes": {

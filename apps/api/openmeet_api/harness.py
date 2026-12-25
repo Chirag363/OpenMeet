@@ -35,11 +35,12 @@ EventType = Literal[
     "turn.updated",          # turn_id, agent, status. Never the text, which may be private
     "action.updated",        # action_id, agent, status. The same applies
     "message.added",         # agent, from_operator. The same applies
+    "task.updated",          # task_id, agent, status. The same applies
     "agent.attached",        # agent
     "agent.detached",        # agent
     "stage.updated",         # sharing
 ]
-LOGGED = {"turn_id", "action_id", "status", "reason", "agent", "question_id", "answer_ms", "voice_ms", "total_ms", "played", "sharing"}
+LOGGED = {"turn_id", "action_id", "task_id", "status", "reason", "agent", "question_id", "answer_ms", "voice_ms", "total_ms", "played", "sharing"}
 
 
 @dataclass(frozen=True)
@@ -107,6 +108,7 @@ class Question:
     meeting_id: UUID | None = None
     helpers: Mapping[str, str] = field(default_factory=dict)  # Agents that take on work: their ID and name.
     stand_in: Handover | None = None  # Set when the question was for someone who stepped out.
+    asked_by: str = ""  # The name in the call, which proves nothing.
 
 
 @dataclass(frozen=True)

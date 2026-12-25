@@ -4,7 +4,7 @@ from psycopg.errors import UniqueViolation
 from psycopg.types.json import Jsonb
 
 
-FIELDS = "id, meeting_id, agent_id, agent, kind, app, fields, note, question, status, result, link, created_at"
+FIELDS = "id, meeting_id, agent_id, agent, kind, app, fields, note, question, status, result, link, created_at, task_id"
 OPEN = ["awaiting_approval", "failed", "unconfirmed"]  # The operator can still run or dismiss these.
 MAX_WAITING = 20
 
@@ -25,7 +25,7 @@ class ActionStore:
                 {"meeting": meeting_id})).fetchall()
 
     async def add(self, *, meeting_id: UUID | None, agent_id: str, agent: str, kind: str, app: str, fields: dict,
-                  note: str, question: str | None) -> tuple[dict, bool]:
+                  note: str, question: str | None, task_id: UUID | None = None) -> tuple[dict, bool]:
         """The draft, and whether it is new. Asking again for the same thing returns the one that is waiting."""
         async with self.db.transaction() as conn:
             # One at a time, so the limit holds when several are drafted at once.
@@ -43,9 +43,9 @@ class ActionStore:
             if waiting["total"] >= MAX_WAITING:
                 raise TooMany
             return await (await conn.execute(
-                f"""INSERT INTO actions (meeting_id, agent_id, agent, kind, app, fields, note, question)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING {FIELDS}""",
-                (meeting_id, agent_id, agent, kind, app, Jsonb(fields), note, question))).fetchone(), True
+                f"""INSERT INTO actions (meeting_id, agent_id, agent, kind, app, fields, note, question, task_id)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING {FIELDS}""",
+                (meeting_id, agent_id, agent, kind, app, Jsonb(fields), note, question, task_id))).fetchone(), True
 
     async def get(self, action_id: UUID) -> dict | None:
         async with self.db.transaction() as conn:

@@ -155,20 +155,35 @@ class Toolbox:
         self.private = False  # The answer drew on something only its owner may see.
         self.drafts = False  # It can prepare changes for the operator to approve.
         self.hands_over = False
+        self.delegates = False  # It can give longer work to agents of its own.
+        self.tokens = 0  # Used so far, across every round.
         self.definitions: list[dict] = []
         self._handlers: dict[str, Callable[..., Awaitable]] = {}
+        self._groups: dict[str, str] = {}
         available = connectors.available(in_meeting=in_meeting)
         if available["treg"] and web:
-            self.add(WEB_SEARCH, self._web_search)
+            self.add(WEB_SEARCH, self._web_search, "web")
         if available["composio"]:
-            self.add(FIND_APP_TOOLS, self._find_app_tools)
-            self.add(USE_APP_TOOL, self._use_app_tool)
+            self.add(FIND_APP_TOOLS, self._find_app_tools, "apps")
+            self.add(USE_APP_TOOL, self._use_app_tool, "apps")
         self.found: dict[str, str] = {}
         self.used: list[str] = []  # Shown to people as the source of the answer.
 
-    def add(self, definition: dict, handler: Callable[..., Awaitable]) -> None:
+    def add(self, definition: dict, handler: Callable[..., Awaitable], group: str = "") -> None:
+        name = definition["function"]["name"]
         self.definitions.append(definition)
-        self._handlers[definition["function"]["name"]] = handler
+        self._handlers[name], self._groups[name] = handler, group
+
+    @property
+    def groups(self) -> set[str]:
+        """The kinds of tools it has, as the operator picks them for a specialist."""
+        return {group for group in self._groups.values() if group}
+
+    def limit(self, allowed: set[str]) -> None:
+        """Drop every tool that is not of an allowed kind."""
+        for name in [name for name, group in self._groups.items() if group not in allowed]:
+            del self._handlers[name], self._groups[name]
+        self.definitions = [item for item in self.definitions if item["function"]["name"] in self._handlers]
 
     def has(self, name: str) -> bool:
         return name in self._handlers
@@ -221,7 +236,7 @@ class Toolbox:
             raise ValueError("Look the tool up with find_app_tools first")
         arguments = json.loads(arguments_json or "{}")
         # Set before the call, because even an empty or failed result says something about the account.
-        self.private = self.in_meeting and not self.connectors.keys.saved.composio_everyone
+        self.private |= self.in_meeting and not self.connectors.keys.saved.composio_everyone
         result = await self.connectors.execute(await self.connectors.session(), name, arguments)
         if result.get("result_type") != "completed":
             return {"error": result.get("error") or result.get("message") or "The app did not complete the request"}

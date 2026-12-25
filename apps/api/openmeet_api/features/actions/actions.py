@@ -61,6 +61,7 @@ class Asker:
     agent: str
     meeting_id: UUID | None = None
     question: str | None = None
+    task_id: UUID | None = None
 
 
 def _checked(kind: str, values: dict) -> dict:
@@ -139,7 +140,7 @@ class Actions:
         try:
             action, new = await self.store.add(
                 meeting_id=asker.meeting_id, agent_id=asker.agent_id, agent=asker.agent, question=asker.question,
-                kind=kind, app=app, fields=fields, note=note)
+                kind=kind, app=app, fields=fields, note=note, task_id=asker.task_id)
         except TooMany:
             raise Rejected("Too many drafts are already waiting for approval") from None
         if new:

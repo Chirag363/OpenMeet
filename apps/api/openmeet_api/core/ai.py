@@ -1,5 +1,7 @@
 """AI provider catalog, and the one chat call every provider shares."""
 
+import asyncio
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 
 import httpx
@@ -52,11 +54,32 @@ NOT_CHAT = ("embed", "tts", "whisper", "transcribe", "audio", "realtime", "image
             "moderation", "aqa", "live")
 
 
+async def _chat(client: httpx.AsyncClient, endpoint: Endpoint, body: dict, timeout: float, waits: Sequence[float]) -> dict:
+    for wait in (*waits, None):
+        try:
+            response = await client.post(
+                f"{endpoint.base_url}/chat/completions",
+                headers={"Authorization": f"Bearer {endpoint.key}"} if endpoint.key else {},
+                json=body, timeout=timeout,
+            )
+            response.raise_for_status()
+            return response.json()
+        except httpx.HTTPError as error:
+            status = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else 503
+            if wait is None or (status < 500 and status != 429):
+                raise
+            await asyncio.sleep(wait)
+
+
 async def complete(
     client: httpx.AsyncClient, endpoint: Endpoint, system: str, user: str, *,
-    max_tokens: int, timeout: float, schema: dict | None = None, toolbox=None,
+    max_tokens: int, timeout: float, schema: dict | None = None, toolbox=None, rounds: int = MAX_TOOL_ROUNDS,
+    waits: Sequence[float] = (), checkpoint: Callable[[list], Awaitable[bool]] | None = None,
 ) -> str:
-    """One chat reply. With a toolbox, the model may call its tools a few times first."""
+    """One chat reply. With a toolbox, the model may call its tools a few times first.
+
+    For longer work, `waits` are the pauses before asking a busy provider again, and `checkpoint` runs before each round.
+    It may add messages, and returns False when the next reply has to be the last."""
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     body: dict = {"model": endpoint.model, "messages": messages, "max_completion_tokens": max_tokens}
     if effort := PROVIDERS[endpoint.provider].effort:
@@ -65,17 +88,22 @@ async def complete(
         body["response_format"] = {
             "type": "json_schema", "json_schema": {"name": "result", "strict": True, "schema": schema},
         }
-    for remaining in range(MAX_TOOL_ROUNDS if toolbox else 0, -1, -1):
+    for remaining in range(rounds if toolbox else 0, -1, -1):
+        if checkpoint and not await checkpoint(messages):
+            remaining = 0
         body.pop("tools", None)
         if remaining:
             body["tools"] = toolbox.definitions
-        response = await client.post(
-            f"{endpoint.base_url}/chat/completions",
-            headers={"Authorization": f"Bearer {endpoint.key}"} if endpoint.key else {},
-            json=body, timeout=timeout,
-        )
-        response.raise_for_status()
-        message = response.json()["choices"][0]["message"]
+        try:
+            data = await _chat(client, endpoint, body, timeout, waits)
+        except httpx.HTTPStatusError as error:
+            # Some local models refuse a request that has tools, so ask once more without them.
+            if error.response.status_code != 400 or endpoint.provider != "custom" or len(messages) > 2 or not body.pop("tools", None):
+                raise
+            remaining, data = 0, await _chat(client, endpoint, body, timeout, waits)
+        if toolbox:
+            toolbox.tokens += (data.get("usage") or {}).get("total_tokens") or 0
+        message = data["choices"][0]["message"]
         calls = message.get("tool_calls")
         if not calls or not remaining:
             break

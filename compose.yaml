@@ -28,6 +28,7 @@ services:
       OPENMEET_DATABASE_URL: host=db dbname=openmeet user=openmeet
       OPENMEET_CREDENTIALS_FILE: /var/lib/openmeet/provider-keys.bin
       OPENMEET_ENABLE_KNOWLEDGE: ${OPENMEET_ENABLE_KNOWLEDGE:-1}
+      OPENMEET_RUNNER_TOKEN: ${OPENMEET_RUNNER_TOKEN:-}
       PGPASSWORD: ${OPENMEET_DB_PASSWORD:?Run ./bin/openmeet setup first}
       RECALL_REGION: ${RECALL_REGION:-us-west-2}
       RECALL_API_KEY: ${RECALL_API_KEY:-}
@@ -42,6 +43,7 @@ services:
       OPENMEET_SPEECH_MODEL: ${OPENMEET_SPEECH_MODEL:-}
     volumes:
       - credentials:/var/lib/openmeet
+    networks: [default, coder]
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:
@@ -52,6 +54,33 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    restart: unless-stopped
+
+  # Optional. Changes the website or code in one GitHub repository when someone in a call asks for it. The coding agent
+  # runs commands, so it is kept away from the database and from every other key. See docs/operations.md.
+  coder:
+    profiles: [coder]
+    build: apps/coder
+    init: true
+    environment:
+      OPENMEET_RUNNER_TOKEN: ${OPENMEET_RUNNER_TOKEN:-}
+      CODER_GITHUB_TOKEN: ${CODER_GITHUB_TOKEN:-}
+      CODER_AGENT: ${CODER_AGENT:-claude}
+      CODER_MODEL: ${CODER_MODEL:-}
+      CODER_MAX_DOLLARS: ${CODER_MAX_DOLLARS:-5}
+      CODER_MAX_TOKENS: ${CODER_MAX_TOKENS:-3000000}
+      ANTHROPIC_API_KEY: ${CODER_ANTHROPIC_API_KEY:-}
+      CLAUDE_CODE_OAUTH_TOKEN: ${CODER_CLAUDE_TOKEN:-}
+      CODEX_API_KEY: ${CODER_OPENAI_API_KEY:-}
+    networks: [coder]
+    volumes:
+      - coder:/var/lib/coder
+    cap_drop: [ALL]
+    # To run each task as a user of its own, and to keep those users off the private network.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, NET_ADMIN, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 1024
+    mem_limit: 4g
     restart: unless-stopped
 
   # How Recall reaches this server. `./bin/openmeet setup` picks one through COMPOSE_PROFILES in .env.
@@ -72,7 +101,11 @@ services:
       - caddy:/data
     restart: unless-stopped
 
+networks:
+  coder:
+
 volumes:
   postgres:
   credentials:
   caddy:
+  coder:

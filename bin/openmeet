@@ -151,7 +151,7 @@ def choose_address(args, current):
     if args.public_url:
         return "", https_origin(args.public_url)
     if current.get("OPENMEET_PUBLIC_URL"):  # Run again: keep the choice, and refresh a temporary address.
-        profile = current.get("COMPOSE_PROFILES", "")
+        profile = next((name for name in current.get("COMPOSE_PROFILES", "").split(",") if name in ("tunnel", "domain")), "")
         return profile, None if profile == "tunnel" else current["OPENMEET_PUBLIC_URL"]
     if not sys.stdin.isatty():
         raise CliError("Choose one of --tunnel, --domain, or --public-url.")
@@ -186,8 +186,11 @@ def setup(args):
         "OPENMEET_ADMIN_TOKEN": secrets.token_urlsafe(32),
         "OPENMEET_DB_PASSWORD": secrets.token_urlsafe(32),
         "OPENMEET_ENCRYPTION_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
+        "OPENMEET_RUNNER_TOKEN": secrets.token_urlsafe(32),
     }
-    write_env({name: value for name, value in new.items() if not current.get(name)} | {"COMPOSE_PROFILES": profile})
+    coder = "coder" if "coder" in current.get("COMPOSE_PROFILES", "").split(",") else ""
+    write_env({name: value for name, value in new.items() if not current.get(name)}
+              | {"COMPOSE_PROFILES": ",".join(filter(None, (profile, coder)))})
     write_env({"OPENMEET_PUBLIC_URL": address or temporary_address()})
     if args.no_start:
         print("Wrote .env. Start OpenMeet with: docker compose up -d --build")

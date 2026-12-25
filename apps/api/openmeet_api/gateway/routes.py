@@ -235,7 +235,7 @@ async def send_message(
         try:
             async with asyncio.timeout(34):
                 reply = await Assistant(
-                    state.http, state.credentials, state.connectors, state.knowledge, state.actions,
+                    state.http, state.credentials, state.connectors, state.knowledge, state.actions, state.tasks,
                 ).answer(Question(
                     "private", body.text, tuple(sorted(session.utterances, key=lambda item: item.start_seconds)),
                     earlier[-1] if earlier else None, session.knowledge_id, session.id), in_meeting=False)

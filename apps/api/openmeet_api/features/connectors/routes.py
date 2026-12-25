@@ -74,7 +74,8 @@ async def ask(body: Ask, request: Request, response: Response, service: Service)
     try:
         async with asyncio.timeout(34):
             reply = await Assistant(
-                request.app.state.http, service.keys, service, actions=request.app.state.actions).answer(
+                request.app.state.http, service.keys, service, actions=request.app.state.actions,
+                outcomes=request.app.state.outcomes).answer(
                 Question("private", body.question), in_meeting=False)
     except Exception as failure:
         raise HTTPException(502, explain(failure)) from None

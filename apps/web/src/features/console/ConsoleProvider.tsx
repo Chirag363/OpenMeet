@@ -18,11 +18,11 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { SignInPanel } from "@/features/auth/SignInPanel";
 import { terminal } from "@/features/meetings/types";
 import { meetingPage } from "@/features/meetings/useSelectedMeeting";
-import { type Action, api, ApiError, type KnowledgeBase, type SessionItem, type Settings } from "@/lib/api";
+import { type Action, api, ApiError, type KnowledgeBase, type SessionItem, type Settings, type Task } from "@/lib/api";
 import { type Feed, useFeed } from "./useFeed";
 import { usePoll } from "./usePoll";
 
-export type Section = "setup" | "meetings" | "approvals" | "agents" | "knowledge" | "connectors" | "settings";
+export type Section = "setup" | "meetings" | "decisions" | "tasks" | "approvals" | "agents" | "knowledge" | "connectors" | "settings";
 
 type Console = {
   section: Section;
@@ -38,6 +38,9 @@ type Console = {
   /** Work drafted for other apps, with what is waiting first. */
   actions: Action[];
   reloadActions: () => void;
+  /** Work in the background, with what needs the operator first. */
+  tasks: Task[];
+  reloadTasks: () => void;
   /** The meeting the bot is in now, if any. */
   live: SessionItem | null;
   feed: Feed;
@@ -58,6 +61,13 @@ export function useConsole(): Console {
   return value;
 }
 
+const TASK_NEWS: Record<string, string> = {
+  waiting: "A background agent has a question",
+  review: "A change is ready for you to check",
+  done: "Work in the background is finished",
+  failed: "Work in the background did not go well",
+};
+
 const setupNeeded = (settings: Settings) => !settings.recall_configured || !settings.speech_configured;
 
 /** Such as "Chrome on macOS", to tell sign-ins apart. */
@@ -74,13 +84,15 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const segment = useSelectedLayoutSegments().find((item) => !item.startsWith("("));
   const section: Section =
-    segment === "setup" || segment === "approvals" || segment === "agents" || segment === "knowledge" || segment === "connectors" || segment === "settings" ? segment : "meetings";
+    segment === "setup" || segment === "decisions" || segment === "tasks" || segment === "approvals" || segment === "agents" || segment === "knowledge" || segment === "connectors" || segment === "settings" ? segment : "meetings";
 
   const [settings, setSettings] = useState<Settings | null>(null);
   const [bases, setBases] = useState<KnowledgeBase[]>([]);
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [actions, setActions] = useState<Action[]>([]);
   const [actionsChanged, setActionsChanged] = useState(0);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [tasksChanged, setTasksChanged] = useState(0);
   const [booting, setBooting] = useState(true);
   const [backendOffline, setBackendOffline] = useState(false);
   const [busy, setBusy] = useState("");
@@ -95,6 +107,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     setSessions([]);
     setBases([]);
     setActions([]);
+    setTasks([]);
   }, []);
 
   const report = useCallback(
@@ -154,6 +167,10 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
         });
       }
     }
+    const news = event.type === "task.updated" && TASK_NEWS[event.status ?? ""];
+    if (news && !location.href.endsWith(page) && section !== "tasks") {
+      toast(news, { id: "task", action: { label: "Look", onClick: () => router.push("/console/tasks") } });
+    }
     // The meeting's own page and the approvals page already show it.
     if (event.type === "action.updated" && event.status === "awaiting_approval" && !location.href.endsWith(page) && section !== "approvals") {
       toast("Some work is waiting for your approval", {
@@ -161,6 +178,16 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
         action: { label: "Review", onClick: () => router.push("/console/approvals") },
       });
     }
+  });
+
+  usePoll<Task[]>({
+    path: settings?.database_configured ? "tasks" : null,
+    restart: `${feed.version} ${tasksChanged}`,
+    onData: (data) => {
+      setTasks(data);
+      return feed.connected ? 30_000 : 5000;
+    },
+    onError: report,
   });
 
   usePoll<KnowledgeBase[]>({
@@ -257,7 +284,8 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     <ConsoleContext
       value={{
         section, settings, needsSetup: setupNeeded(settings), setSettings, bases, reloadBases, indexing, sessions, setSessions, actions,
-        reloadActions: () => setActionsChanged((count) => count + 1), live, feed, busy, perform,
+        reloadActions: () => setActionsChanged((count) => count + 1), tasks,
+        reloadTasks: () => setTasksChanged((count) => count + 1), live, feed, busy, perform,
         error, report, logout,
       }}
     >

@@ -280,7 +280,7 @@ function Choice<T extends string>({
   );
 }
 
-function Confirm({
+export function Confirm({
   title,
   text,
   action,

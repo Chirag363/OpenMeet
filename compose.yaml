@@ -86,7 +86,7 @@ services:
   # How Recall reaches this server. `./bin/openmeet setup` picks one through COMPOSE_PROFILES in .env.
   tunnel: # A free temporary address. It changes when this container is recreated.
     profiles: [tunnel]
-    image: cloudflare/cloudflared:2026.12.0
+    image: cloudflare/cloudflared:2026.12.2
     command: tunnel --no-autoupdate --url http://api:8000
     restart: unless-stopped
 

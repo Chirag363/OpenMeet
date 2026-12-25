@@ -100,6 +100,8 @@ export function MeetingDetail({
   busy,
   refreshing,
   agents,
+  outcomes,
+  untracked,
   onStop,
   onRecover,
   onShare,
@@ -116,6 +118,10 @@ export function MeetingDetail({
   busy: string;
   refreshing: boolean;
   agents?: ReactNode;
+  /** What the meeting led to, in place of the plain lists. */
+  outcomes: ReactNode;
+  /** It was summarized before OpenMeet kept track of decisions. */
+  untracked: boolean;
   onStop: (session: Session) => void;
   onRecover: (session: Session) => void;
   onShare: (session: Session, share: boolean) => void;
@@ -560,7 +566,19 @@ export function MeetingDetail({
           {current.summary && (
             <div className="mt-4 flex flex-col gap-4">
               <p className="text-sm leading-relaxed text-ink-1">{current.summary.overview}</p>
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {untracked && (current.summary.decisions.length > 0 || current.summary.action_items.length > 0) && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!!busy || !settings.ai_configured}
+                  onClick={() => onRetrySummary(current)}
+                  className="self-start rounded-lg border-line-strong bg-surface-sunken hover:bg-surface-raised"
+                >
+                  Keep track of these
+                </Button>
+              )}
+              {outcomes ?? <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="rounded-xl border border-line bg-surface-sunken p-4">
                   <h4 className="font-mono text-[11px] font-medium tracking-wider text-primary uppercase">
                     Decisions
@@ -612,7 +630,7 @@ export function MeetingDetail({
                     <p className="mt-2 text-xs text-ink-4">No action items were recorded.</p>
                   )}
                 </div>
-              </div>
+              </div>}
             </div>
           )}
 
@@ -799,7 +817,7 @@ export function MeetingDetail({
           <div>
             <p className="text-xs font-semibold text-danger-ink-soft">Delete archived meeting</p>
             <p className="text-[11px] text-ink-3">
-              Permanently removes this session, its transcript, and its summary.
+              Permanently removes this session, its transcript, its summary, and what was decided in it.
             </p>
           </div>
           <AlertDialog>
@@ -821,8 +839,8 @@ export function MeetingDetail({
                   Delete this meeting archive?
                 </AlertDialogTitle>
                 <AlertDialogDescription className="text-sm text-ink-3">
-                  “{current.name}”, its full transcript, and its generated summary will be deleted
-                  permanently. This cannot be undone.
+                  “{current.name}”, its full transcript, its summary, and what was decided in it will be
+                  deleted permanently. This cannot be undone.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

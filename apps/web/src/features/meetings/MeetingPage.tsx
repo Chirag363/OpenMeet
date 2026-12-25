@@ -10,7 +10,9 @@ import { PrivateChat } from "@/features/agents/PrivateChat";
 import { useConsole } from "@/features/console/ConsoleProvider";
 import { usePoll } from "@/features/console/usePoll";
 import { Replay } from "@/features/proactive/Replay";
-import { api, ApiError, type Session } from "@/lib/api";
+import { MeetingTasks } from "@/features/tasks/MeetingTasks";
+import { MeetingOutcomes } from "@/features/outcomes/MeetingOutcomes";
+import { api, ApiError, type Outcomes, type Session } from "@/lib/api";
 import { MeetingDetail } from "./MeetingDetail";
 import { terminal } from "./types";
 import { useSelectedMeeting } from "./useSelectedMeeting";
@@ -30,7 +32,10 @@ export function MeetingPage() {
   const selected = useSelectedMeeting();
   const [meeting, setMeeting] = useState<Session | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [outcomes, setOutcomes] = useState<{ of: string; data: Outcomes } | null>(null);
+  const [outcomesChanged, setOutcomesChanged] = useState(0);
   const current = meeting?.id === selected ? meeting : null;
+  const ledTo = outcomes?.of === selected ? outcomes.data : null;
 
   function show(session: Session) {
     setMeeting(session);
@@ -44,8 +49,8 @@ export function MeetingPage() {
 
   usePoll<Session>({
     path: selected ? `sessions/${selected}` : null,
-    // Asking for a new summary makes a settled meeting change again.
-    restart: `${feed.version} ${current?.summary_status === "queued"}`,
+    // Asking for a new summary, or correcting a decision, makes a settled meeting change again.
+    restart: `${feed.version} ${current?.summary_status === "queued"} ${outcomesChanged}`,
     onData: (session) => {
       show(session);
       if (settled(session, settings.database_configured)) return null;
@@ -58,6 +63,16 @@ export function MeetingPage() {
         remove(selected);
       } else report(failure);
     },
+  });
+
+  usePoll<Outcomes>({
+    path: settings.database_configured && current?.summary_status === "done" ? `outcomes?meeting_id=${selected}` : null,
+    restart: String(outcomesChanged),
+    onData: (data) => {
+      setOutcomes({ of: selected, data });
+      return 30_000;
+    },
+    onError: report,
   });
 
   /** Runs an action that returns the updated meeting. */
@@ -89,6 +104,7 @@ export function MeetingPage() {
       agents={
         current && (
           <>
+            <MeetingTasks key={`tasks ${current.id}`} meetingId={current.id} />
             <MeetingActions key={current.id} meetingId={current.id} />
             <MeetingAgents session={current} onChange={show} />
             {(current.status === "listening" || (current.handover && !terminal(current.status))) && (
@@ -101,6 +117,8 @@ export function MeetingPage() {
           </>
         )
       }
+      outcomes={ledTo?.items.length ? <MeetingOutcomes data={ledTo} onDone={() => setOutcomesChanged((count) => count + 1)} /> : null}
+      untracked={ledTo?.items.length === 0}
       onStop={(session) => act("stop", session, "stop", "Leave request sent")}
       onRecover={(session) => act("recover", session, "recover", "Bot status refreshed")}
       onShare={(session, share) =>

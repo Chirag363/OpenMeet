@@ -227,12 +227,26 @@ class MeetingStore:
             await conn.execute("UPDATE turns SET status = 'expired' WHERE status = ANY(%s)", (list(OPEN),))
 
     async def archive(self, meeting_id: UUID):
+        """Decisions and action items as the operator corrected them, unless the meeting is from before that was kept."""
         async with self.db.transaction() as conn:
-            return await (await conn.execute(
-                """SELECT m.name, m.created_at, m.summary, j.state AS summary_status, j.error AS summary_error
+            row = await (await conn.execute(
+                """SELECT m.name, m.created_at, m.summary, j.state AS summary_status, j.error AS summary_error,
+                          EXISTS (SELECT 1 FROM removed_outcomes WHERE meeting_id = m.id) AS corrected
                    FROM meetings m LEFT JOIN jobs j ON j.kind = 'summary' AND j.target_id = m.id
                    WHERE m.id = %s""", (meeting_id,),
             )).fetchone()
+            if row is None:
+                return None
+            kept = await (await conn.execute(
+                """SELECT kind, text, nullif(owner, '') AS owner, nullif(due, '') AS due FROM outcomes
+                   WHERE meeting_id = %s ORDER BY at_seconds, created_at""", (meeting_id,))).fetchall()
+            corrected = row.pop("corrected")
+            if row["summary"] and (kept or corrected):
+                row["summary"] |= {
+                    "decisions": [item["text"] for item in kept if item["kind"] == "decision"],
+                    "action_items": [{"task": item["text"], "owner": item["owner"], "due": item["due"]}
+                                     for item in kept if item["kind"] == "commitment"]}
+            return row
 
     async def transcript(self, meeting_id: UUID):
         async with self.db.transaction() as conn:

@@ -24,6 +24,8 @@ def test_postgres_archive_restart_and_vector_worker(db, monkeypatch, tmp_path):
             return uuid4()
 
     summary = {"overview": "Release plans agreed.", "decisions": ["Ship Friday."], "action_items": []}
+    notes = {"overview": "Release plans agreed.", "items": [
+        {"kind": "decision", "text": "Ship Friday.", "topic": "Release", "line": 1, "owner": None, "due": None}]}
     vector = [1.0] + [0.0] * 1535
 
     def model(request):
@@ -32,7 +34,7 @@ def test_postgres_archive_restart_and_vector_worker(db, monkeypatch, tmp_path):
             return httpx.Response(200, json={"data": [
                 {"index": index, "embedding": vector} for index, _ in enumerate(payload["input"])
             ]})
-        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(summary)}}]})
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(notes)}}]})
 
     async def run():
         await db.migrate()

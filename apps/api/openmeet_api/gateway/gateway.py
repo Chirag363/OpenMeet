@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
@@ -26,6 +27,7 @@ MAX_TEXT = 1000
 MAX_WORK, MAX_LINES = 1500, 30  # What people can still read on the shared screen.
 WORK_LIFETIME = timedelta(minutes=30)
 MAX_OPEN_TURNS = 5
+MAX_TASKS = 50
 
 
 class Gateway:
@@ -229,11 +231,63 @@ class Gateway:
         except Rejected as error:
             raise Refused(str(error)) from None
 
+    async def report_task(self, agent: Profile, title: str, request: str, private: bool, key: str | None,
+                          worker: str = "") -> dict:
+        """Put work the agent has taken on in the shared list. People in the call can only hear about it from OpenMeet if
+        the agent could have told them itself."""
+        self.require(agent, "report_task", "You may not report work.")
+        session, title, request = await self.meeting(agent), " ".join(title.split()), request.strip()
+        worker = " ".join(worker.split())
+        if not 0 < len(title) <= 120 or len(request) > 4000:
+            raise Refused("Give a title of up to 120 characters, and a request of up to 4000")
+        if len(worker) > 80:
+            raise Refused("Give the worker's name in up to 80 characters")
+        if key is not None and not 0 < len(key) <= 200:
+            raise Refused("Use a request_id of up to 200 characters")
+        task = await self.state.tasks.store.add(
+            meeting_id=session.id, runner="agent", agent_id=agent.id, title=title,
+            agent=f"{worker}, from {agent.name}" if worker else agent.name, request=request,
+            in_call=not private and first_status(agent.risk, agent.visibility) == "queued", private=private,
+            status="running", key=key, limit=MAX_TASKS)
+        if task is None:
+            raise Refused("You have reported too many tasks in this meeting")
+        self.state.tasks.announce(task)
+        return task
+
+    async def _own_task(self, agent: Profile, task_id: UUID) -> dict:
+        task = await self.state.tasks.store.get(task_id)
+        if task is None or task["agent_id"] != agent.id:
+            raise Refused("Unknown task")
+        return task
+
+    async def update_task(self, agent: Profile, task_id: UUID, progress: str = "", question: str = "",
+                          ) -> tuple[dict, list[dict]]:
+        """Works after the meeting too. Returns the task, and what people have said about it since the last time."""
+        await self._own_task(agent, task_id)
+        if len(progress) > 500 or len(question) > 1000:
+            raise Refused("Keep progress to 500 characters, and a question to 1000")
+        task, news = await self.state.tasks.store.check_in(task_id, progress=progress.strip(), question=question.strip())
+        if progress.strip() or question.strip():
+            self.state.tasks.announce(task)
+        if self.live and (remote := self.live.agents.get(agent.id)):
+            remote.task_news.discard(task_id)
+        return task, news
+
+    async def finish_task(self, agent: Profile, task_id: UUID, result: str, link: str, failed: bool, private: bool) -> dict:
+        task = await self._own_task(agent, task_id)
+        if not 0 < len(result.strip()) <= 8000:
+            raise Refused("Give a result of up to 8000 characters")
+        if link and not re.fullmatch(r"https?://\S{1,480}", link):
+            raise Refused("Give a full web address as the link")
+        return await self.state.tasks.finish(
+            task_id, "failed" if failed else "done", result, link=link, private=private) or task
+
     def sees(self, agent: Profile, event: Event) -> bool:
         session = self.state.probe.sessions.get(event.meeting_id) if self.state.probe else None
         if session is None or agent.id not in session.agents:
             return False
-        return event.type not in ("turn.updated", "action.updated", "message.added") or event.data["agent"] == agent.id
+        return (event.type not in ("turn.updated", "action.updated", "message.added", "task.updated")
+                or event.data["agent"] == agent.id)
 
     def refresh(self, agent: Profile) -> None:
         """Apply a policy change to the meeting in progress."""

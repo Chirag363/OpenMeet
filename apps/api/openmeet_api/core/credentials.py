@@ -36,6 +36,8 @@ class ProviderKeys(BaseModel):
     # Otherwise the operator releases each answer first. A name in the call is not proof of who is asking.
     composio_everyone: bool = False
     treg_in_meetings: bool = False
+    # The same for what was said in earlier meetings, because people in this call may not have been there.
+    past_everyone: bool = False
     # Whether OpenMeet looks things up by itself: never, as notes in the console, or also offering them aloud.
     proactive: Literal["off", "private", "ask"] = "off"
     # Where approved work goes. Blank means OpenMeet does not offer to do it there.

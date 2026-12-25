@@ -11,10 +11,12 @@ import {
   ListChecks,
   LogOut,
   Menu,
+  Milestone,
   Plug,
   Radio,
   Settings2,
   Video,
+  Workflow,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { AcousticWaveform } from "@/components/AcousticWaveform";
@@ -48,6 +50,20 @@ const PAGES: Record<Section, { href: string; label: string; title: string; subti
     title: "Meetings",
     subtitle: "Launch calls, monitor live transcription, and review cited replies",
     icon: Video,
+  },
+  decisions: {
+    href: "/console/decisions",
+    label: "Decisions",
+    title: "Decisions and commitments",
+    subtitle: "What was decided and promised across your meetings, and what is finished",
+    icon: Milestone,
+  },
+  tasks: {
+    href: "/console/tasks",
+    label: "Tasks",
+    title: "Tasks",
+    subtitle: "Longer work that goes on in the background, and the agents that do it",
+    icon: Workflow,
   },
   approvals: {
     href: "/console/approvals",
@@ -88,11 +104,14 @@ const PAGES: Record<Section, { href: string; label: string; title: string; subti
 
 /** The sidebar and header around every console page. */
 export function ConsoleShell({ children }: { children: ReactNode }) {
-  const { section, settings, needsSetup, sessions, actions, indexing, live, busy, error, logout } = useConsole();
+  const { section, settings, needsSetup, sessions, actions, tasks, indexing, live, busy, error, logout } = useConsole();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const closeNav = () => setMobileNavOpen(false);
   const page = PAGES[section];
-  const waiting = actions.filter((action) => action.status === "awaiting_approval").length;
+  const waiting: Partial<Record<Section, number>> = {
+    approvals: actions.filter((action) => action.status === "awaiting_approval").length,
+    tasks: tasks.filter((task) => task.status === "waiting" || task.status === "review").length,
+  };
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between gap-6">
@@ -201,12 +220,12 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
                     {sessions.length}
                   </span>
                 )}
-                {item === "approvals" && waiting > 0 && (
+                {!!waiting[item] && (
                   <span
-                    aria-label={`${waiting} waiting`}
+                    aria-label={`${waiting[item]} waiting`}
                     className="relative z-10 rounded-full bg-warning/15 px-2 py-0.5 font-mono text-[10px] tabular-nums text-warning-ink"
                   >
-                    {waiting}
+                    {waiting[item]}
                   </span>
                 )}
                 {item === "knowledge" && indexing && (
@@ -255,7 +274,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
         >
           <SheetHeader className="sr-only">
             <SheetTitle>Console navigation</SheetTitle>
-            <SheetDescription>Switch between meetings, approvals, agents, knowledge vaults, and settings.</SheetDescription>
+            <SheetDescription>Switch between meetings, decisions, tasks, approvals, agents, knowledge vaults, and settings.</SheetDescription>
           </SheetHeader>
           {sidebarContent}
         </SheetContent>

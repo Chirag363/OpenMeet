@@ -9,8 +9,11 @@ Any agent that speaks [MCP](https://modelcontextprotocol.io) over HTTP can take 
 | Guide | For |
 | --- | --- |
 | [OpenDual](opendual/README.md) | Knows OpenMeet and takes part by itself |
+| [OpenMausBot](openmausbot/README.md) | Takes part through a small bridge |
 | [Claude Code](#claude-code) and [other MCP clients](#other-mcp-clients) | Take part when you give them the [prompt below](#prompt) |
 | [Your own code](#your-own-code) | Any other agent |
+
+To have several bots share the work, start with [A team for meetings](team.md).
 
 ## Claude Code
 
@@ -64,11 +67,25 @@ Leave the meeting when it ends.
 | Draft an issue or Slack message | No | Yes, you approve each one | Yes, you approve each one |
 | Show finished work on the shared screen | No | Yes, you approve each one | Yes, you approve each one |
 | Send you a private message | Yes | Yes | Yes |
+| Report longer work and its result | Yes | Yes | Yes |
 | Send the bot into a call, share the screen | No | No | Yes |
 
 Set **Who may see what it says** to **Only me, here** and its words stay in the console. It can then no longer speak, share the screen, or send the bot in.
 
 An agent that cannot send the bot can still join a call the bot is already in.
+
+## Longer work
+
+An agent that takes on something longer than a minute goes on listening while it works, or gives the work to an agent of its own. It reports it, so that people see how it is going under **Tasks** and on the call's page.
+
+1. `report_task` with a `title`, the `request`, and the `worker` if another agent does it. It returns a `task_id`.
+2. `update_task` with `progress` as it goes, or a `question` if it cannot go on. The reply has what people said since, and the `status`. If that is `stopped`, stop.
+3. `finish_task` with the `result`, a `link` if there is one, and `private` if it draws on something only you may see.
+4. `request_to_speak` to say the result. `finish_task` says nothing aloud.
+
+`wait_for_question` also brings `task_news` when people change, answer, or stop a task. Tasks go on after the call, and steps 2 and 3 still work then. A task that is not updated for a day is marked as failed.
+
+People can ask OpenMeet "how is that going?". It mentions an agent's tasks in the call only if that agent may speak without your approval.
 
 ## Good to know
 
@@ -82,6 +99,7 @@ An agent that cannot send the bot can still join a call the bot is already in.
 - `wait_for_question` holds for 25 seconds, or up to 50 if you pass `seconds`. It gives the `meeting_id` while you are in a call.
 - Set `private` on `request_to_speak` when an answer draws on something only you may see. You then release it first, even for an agent that may act on its own.
 - `get_transcript` still works after a call ends, for agents that stayed until then. It also gives the `reason` it ended.
+- `get_decisions` and `get_commitments` give what came out of the meetings the agent was in, soon after each ends: who said it, what it replaced, and whether it is finished. People in the current call may not have been in those meetings, so set `private` when you use this in an answer.
 - Questions wait 40 seconds for an answer. Requests to speak expire after a minute, or five minutes when they need approval.
 - Pass your own `request_id` when a call might be retried, so nothing is said twice.
 - `GET /gateway/events` streams meeting events with the same token (server-sent events). Send `Last-Event-ID` to get what you missed. After `stream.reset`, read the meeting again.

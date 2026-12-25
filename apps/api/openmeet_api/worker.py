@@ -17,11 +17,14 @@ from openmeet_api.features.knowledge.pdf import extract_pdf_chunks
 from openmeet_api.features.knowledge.store import KnowledgeStore
 from openmeet_api.features.meetings.store import MeetingStore
 from openmeet_api.features.meetings.summary import SummaryBudgetError, summarize
-from openmeet_api.jobs.queue import claim, finish
+from openmeet_api.features.outcomes.compare import connect
+from openmeet_api.features.outcomes.store import OutcomeStore
+from openmeet_api.jobs.queue import claim, finish, hold
 
 
 logger = logging.getLogger("openmeet.worker")
 KINDS = ("summary", "index_document")
+MAX_SECONDS = 1800
 PERMANENT_PROVIDER_STATUSES = {400, 401, 403, 404, 413, 422}
 
 
@@ -42,19 +45,21 @@ async def process(db, client, job):
         return
 
     try:
-        async with asyncio.timeout(190):
+        async with asyncio.timeout(MAX_SECONDS):
             if job["kind"] == "summary":
                 records = await MeetingStore(db).transcript(job["target_id"])
                 if not records:
                     async with db.transaction() as conn:
                         await finish(conn, job, "No transcript is available.", retryable=False)
                     return
-                summary = await summarize(client, endpoint, records)
+                notes = await summarize(client, endpoint, records)
+                found = await connect(client, endpoint, OutcomeStore(db), job["target_id"], notes.items, records)
                 async with db.transaction() as conn:
                     await conn.execute("SELECT id FROM meetings WHERE id = %s FOR UPDATE", (job["target_id"],))
                     if await finish(conn, job):
                         await conn.execute("UPDATE meetings SET summary = %s WHERE id = %s",
-                                           (Jsonb(summary.model_dump()), job["target_id"]))
+                                           (Jsonb(notes.summary().model_dump()), job["target_id"]))
+                        await OutcomeStore.save(conn, job["target_id"], *found)
             elif db.knowledge_enabled:
                 store = KnowledgeStore(db)
                 document = await store.read_file(job["target_id"])
@@ -101,9 +106,11 @@ async def consume(db: Postgres, client: httpx.AsyncClient, kind: str) -> None:
                 await asyncio.sleep(1)
                 continue
             start = time.monotonic()
+            holding = asyncio.create_task(hold(db, job))
             try:
                 await process(db, client, job)
             finally:
+                holding.cancel()
                 logger.info("kind=%s attempt=%d queue_seconds=%.2f processing_seconds=%.2f",
                             kind, job["attempts"], job["queue_seconds"], time.monotonic() - start)
         except Exception as error:  # One bad job must not stop the ones after it.

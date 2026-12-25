@@ -33,12 +33,23 @@ export function useFeed(enabled: boolean, onEvent: (event: FeedEvent) => void): 
       };
     }
 
-    connect();
-    return () => {
+    function disconnect() {
       source.close();
       clearTimeout(settle);
+      settle = undefined;
       clearTimeout(retry);
       setFeed((now) => ({ ...now, connected: false }));
+    }
+
+    // The browser may keep a page you left, along with its connection. It allows only six, so give this one back.
+    const back = (event: PageTransitionEvent) => event.persisted && connect();
+    connect();
+    window.addEventListener("pagehide", disconnect);
+    window.addEventListener("pageshow", back);
+    return () => {
+      disconnect();
+      window.removeEventListener("pagehide", disconnect);
+      window.removeEventListener("pageshow", back);
     };
   }, [enabled]);
 

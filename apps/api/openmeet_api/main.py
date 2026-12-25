@@ -31,8 +31,12 @@ from openmeet_api.features.meetings.routes import router
 from openmeet_api.features.meetings.screens import router as screens_router
 from openmeet_api.features.meetings.session import TransportProbe
 from openmeet_api.features.meetings.store import MeetingStore
+from openmeet_api.features.outcomes.outcomes import Outcomes
+from openmeet_api.features.outcomes.routes import router as outcomes_router
 from openmeet_api.features.proactive.routes import router as proactive_router
 from openmeet_api.features.proactive.watcher import Watcher
+from openmeet_api.features.tasks.routes import router as tasks_router, runner as runner_router
+from openmeet_api.features.tasks.tasks import Tasks
 from openmeet_api.gateway.agents import AgentStore
 from openmeet_api.gateway.gateway import Gateway
 from openmeet_api.gateway.mcp import route as mcp_route, serve as serve_mcp
@@ -119,8 +123,10 @@ def create_app(
                 if (session := app.state.probe.sessions.get(meeting_id)) and session.status == Status.LISTENING:
                     await app.state.floor.say(session, text)
 
-            app.state.actions = None
+            app.state.actions = app.state.tasks = app.state.outcomes = None
             if db and connectors:
+                app.state.tasks = Tasks(app.state, db, tell)
+                app.state.outcomes = Outcomes(app.state, db)
                 app.state.actions = Actions(
                     ActionStore(db), PeopleStore(db), ToolServers(db, keys), connectors, bus, tell)
                 await app.state.actions.store.recover()
@@ -131,7 +137,9 @@ def create_app(
                 return await synthesize(client, keys.speech, text)
 
             app.state.floor = Floor(
-                agent or Assistant(client, keys, connectors, knowledge, app.state.actions), speak or speak_aloud, bus,
+                agent or Assistant(client, keys, connectors, knowledge, app.state.actions, app.state.tasks,
+                                   app.state.outcomes),
+                speak or speak_aloud, bus,
                 save_answer=meeting_store.save_answer if meeting_store else None,
                 finish_question=meeting_store.finish_question if meeting_store else None,
                 add_turn=meeting_store.add_turn if meeting_store else None,
@@ -144,6 +152,9 @@ def create_app(
             background = []
             if db and os.getenv("OPENMEET_RUN_WORKER") == "1":
                 background = [asyncio.create_task(worker.consume(db, client, kind)) for kind in worker.KINDS]
+            if app.state.tasks:
+                background.append(asyncio.create_task(app.state.tasks.run()))
+                background.append(asyncio.create_task(app.state.outcomes.run()))
             if app.state.probe is not None:
                 for session in app.state.probe.sessions.values():
                     app.state.floor.update(session)
@@ -156,6 +167,8 @@ def create_app(
                 for task in background:
                     task.cancel()
                 await asyncio.gather(*background, return_exceptions=True)
+                if app.state.tasks:
+                    await app.state.tasks.shutdown()
                 await app.state.watcher.shutdown()
                 await app.state.floor.shutdown()
 
@@ -166,6 +179,9 @@ def create_app(
     app.include_router(knowledge_router)
     app.include_router(connectors_router)
     app.include_router(actions_router)
+    app.include_router(tasks_router)
+    app.include_router(runner_router)
+    app.include_router(outcomes_router)
     app.include_router(gateway_router)
     app.include_router(proactive_router)
     app.router.routes.append(mcp_route)

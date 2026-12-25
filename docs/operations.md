@@ -71,9 +71,61 @@ The console trades the operator token for a sign-in that lasts 30 days, kept in 
 - **Stepping out.** The agent you choose gets your brief and answers questions that start or end with your name. An outside agent is told the limits but OpenMeet cannot enforce what it writes, so leave **Ask me before each answer** on unless you trust it.
 - **Private chat.** Messages between you and agents are kept with the meeting and deleted with it. People in the call never see them.
 - **Your own MCP servers.** Every tool starts turned off. What a server says about its tools is shown only as a hint. A tool whose description or inputs changed is turned off again when you refresh. Addresses and tokens are encrypted with `OPENMEET_ENCRYPTION_KEY`. Private and local addresses are refused unless listed in `OPENMEET_TOOL_HOSTS`, and the address is checked each time a connection is made.
-- **Archives and worker.** The dashboard lists up to 200 recent meetings and shows a recent transcript window of up to 300 turns. Download retrieves the complete persisted transcript. The worker processes one summary and one index job concurrently and logs wait and processing time by type. A summary uses up to four transcript sections plus a merge, with a size limit per request. If a transcript is too large, use its full download. Late transcript events can queue a replacement and the dashboard labels the older summary **Previous version**.
+- **Archives and worker.** The dashboard lists up to 200 recent meetings and shows a recent transcript window of up to 300 turns. Download retrieves the complete persisted transcript. The worker processes one summary and one index job concurrently and logs wait and processing time by type. A long transcript is summarized in parts, which are then combined. That covers about ten hours of talking. Each request to the model may take up to three minutes, so slower and local models work too. If a transcript is even longer, use its full download. Late transcript events can queue a replacement and the dashboard labels the older summary **Previous version**.
 
 The default transcription configuration is English. Use the [platform verification checklist](transport-test.md) before relying on other account, admission, or capture scenarios.
+
+## Tasks
+
+Longer work asked for in a call goes on in the background, under **Tasks**.
+
+- **Agents.** Work apps, Research, and Website are ready to edit. When none fits, OpenMeet makes a temporary agent for that one task, with at most the tools you allow under **Temporary agents**. None of them can make another agent.
+- **Limits.** Three tasks run at a time, and the rest wait. Each has a time limit and can have a token limit. After an API restart a task goes on from its last step, up to three times. People in a call can start at most five coding tasks per meeting. You can start more in the console.
+- **What is sent.** An agent gets the request and the last few captions, not the transcript. Its own tools and model decide the rest.
+- **Approvals.** Tickets and messages are drafts under **Approvals**, as always. A website change stays a pull request until you choose **Publish it**. A result that draws on your own accounts is said aloud only once you release it.
+- **After the call.** Tasks go on, and the results are under **Tasks**. Deleting a meeting deletes its tasks.
+
+### Coding service
+
+Optional. It lets Claude Code or Codex change one GitHub repository and opens a pull request. It runs in a container of its own.
+
+1. On GitHub, create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for that one repository, with **Contents** and **Pull requests** set to **Read and write**. For previews of a private repository, also set **Deployments** to **Read-only**.
+2. Add this to `.env`:
+
+   ```sh
+   COMPOSE_PROFILES=tunnel,coder   # keep what is there, and add coder
+   CODER_GITHUB_TOKEN=github_pat_...
+   CODER_ANTHROPIC_API_KEY=sk-ant-...
+   ```
+
+   Use `CODER_CLAUDE_TOKEN` instead for a Claude subscription (from `claude setup-token`), or `CODER_AGENT=codex` with `CODER_OPENAI_API_KEY`.
+3. If `OPENMEET_RUNNER_TOKEN` is empty, run `./bin/openmeet setup`. It fills in only what is missing.
+4. Run `docker compose up -d --build`.
+5. In the console, open **Tasks**, choose **Website**, and enter the repository, such as `your-name/your-site`.
+
+People in the call decide what the coding agent is asked, and it runs commands, so it is trusted with little. It gets a copy of the files and never sees the GitHub token or your AI key: its requests to the model go through the service, with a stand-in key that stops working when it is done. It can reach the internet, for packages and documentation, but nothing on a private network, so not your database, the console, or other machines near this one. The service needs `NET_ADMIN` inside its own container to set that up, and does not start if it cannot. Because the agent can reach the internet, do not give it a repository with secrets in it. Changes to `.github` are left out.
+
+**Costs.** People in a call can start a coding task without your approval. Only publishing needs it. These limits apply to one task with all its later changes:
+
+- **Claude:** `CODER_MAX_DOLLARS`, 5 by default. Claude Code estimates the cost itself, so your bill can differ a little.
+- **Codex:** `CODER_MAX_TOKENS`, 3,000,000 by default. Codex does not say what it costs.
+
+With five tasks per meeting, one call normally uses at most about 25 dollars with Claude. These limits depend on the coding agent behaving, and a request that is already running still finishes. The only hard limit is a spending limit on the key itself, so set one at Anthropic or OpenAI.
+
+A preview shows if your host reports one to GitHub, as Vercel and Netlify do. **Publish it** merges exactly the commit you saw. If the branch changed since, it asks you to look again. Protect your main branch on GitHub if others may push to the repository too.
+
+## Decisions and commitments
+
+After a meeting, OpenMeet writes down decisions, commitments, open questions, and risks. They are on the meeting's page and, across all meetings, under **Decisions**.
+
+- **Who said it.** The AI model only points at a caption. The name, time, and quote come from the saved transcript. A model can still miss or misread something, so **Details** on each item has **Correct it** and **This is wrong, remove it**. Both also apply to the notes you copy, and last if the meeting is summarized again. Who said it, when, and the quote cannot be changed.
+- **Compared with earlier meetings.** A second request to your AI provider sends the new items with up to 80 earlier ones that still stand, not the transcripts. It finds decisions that changed and commitments someone reported as finished.
+- **Following a commitment.** It is linked to a ticket or task from the same meeting when one clearly fits. Otherwise choose **Make a ticket**, **Find the work**, or paste a link under **Details**. **Find the work** searches your connected apps and only accepts an address it found there.
+- **Proof.** OpenMeet looks at linked GitHub, Linear, and Jira tickets about once an hour, for 90 days. A merged pull request or a completed ticket finishes the commitment. One that was cancelled does not. Linear, Jira, and private repositories need their app under **Connectors**. A public GitHub repository does not. If you open an item again, the checks stop until you choose **Check now** on it or link something else.
+- **In calls.** Anyone can ask "OpenMeet, what did we decide about pricing?". You release the answer first, because people in this call may not have been in the earlier one. **Talk about past meetings without asking me** turns that off.
+- **Agents.** `get_decisions` and `get_commitments` only cover meetings the agent was in until the end.
+- **Older meetings.** Open one and choose **Keep track of these**. This summarizes it again.
+- **Deleting.** Deleting a meeting deletes what came out of it. A decision it had replaced stands again.
 
 ## Agent gateway
 

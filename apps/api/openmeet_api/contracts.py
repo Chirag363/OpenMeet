@@ -10,6 +10,8 @@ from typing import Literal, NotRequired, TypedDict
 from uuid import UUID
 
 from openmeet_api.features.meetings.summary import MeetingSummary
+from openmeet_api.features.outcomes.store import Kind as OutcomeKind, State as OutcomeState
+from openmeet_api.features.tasks.store import NoteKind, TaskStatus
 from openmeet_api.gateway.policy import Risk, Visibility
 from openmeet_api.harness import TurnKind, TurnStatus
 from openmeet_api.transports.base import Platform, Status
@@ -188,6 +190,115 @@ class Action(TypedDict):
     result: str
     link: str
     created_at: datetime
+
+
+class TaskNote(TypedDict):
+    at: datetime
+    kind: NoteKind
+    text: str
+
+
+class Task(TypedDict):
+    """Work in the background. `runner` is who does it: OpenMeet, the coding service, or an outside agent."""
+
+    id: UUID
+    meeting_id: UUID | None
+    runner: Literal["openmeet", "code", "agent"]
+    agent: str
+    temporary: bool
+    title: str
+    request: str
+    asked_by: str
+    in_call: bool
+    private: bool
+    status: TaskStatus
+    log: list[TaskNote]
+    result: str
+    link: str
+    preview: str
+    tokens: int
+    drafts: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class Specialist(TypedDict):
+    id: UUID
+    kind: Literal["tools", "code", "temporary"]
+    name: str
+    purpose: str
+    instructions: str
+    tools: list[str]
+    repository: str
+    minutes: int
+    max_tokens: int
+    enabled: bool
+
+
+class Crew(TypedDict):
+    """Whom the main agent can give work to, and whether the coding service is running."""
+
+    specialists: list[Specialist]
+    coder_ready: bool
+
+
+class Mention(TypedDict):
+    """The same matter in another meeting."""
+
+    id: UUID
+    meeting_id: UUID
+    met_at: datetime
+    kind: OutcomeKind
+    text: str
+    said_by: str
+    at_seconds: float | None
+
+
+class Outcome(Mention):
+    """A decision, commitment, open question, or risk. Who said it and when come from the captions."""
+
+    platform: Platform
+    topic: str
+    quote: str
+    owner: str
+    due: str
+    status: OutcomeState
+    note: str
+    closed_in: UUID | None
+    checked_at: datetime | None
+    link: str
+    ticket: str
+    action_status: str | None
+    task: str | None
+    earlier: list[Mention]
+    later: Mention | None
+
+
+class Outcomes(TypedDict):
+    items: list[Outcome]
+    can_draft: bool
+    can_look: bool
+    everyone: bool
+
+
+class RunnerTask(TypedDict):
+    """What the coding service needs for one task."""
+
+    id: UUID
+    title: str
+    request: str
+    instructions: str
+    repository: str
+    minutes: int
+    captions: list[dict[str, str]]
+    log: list[TaskNote]
+    approved: bool
+    state: dict[str, str | int | None]
+
+
+class RunnerNews(TypedDict):
+    status: str
+    news: list[TaskNote]
 
 
 class Person(TypedDict):

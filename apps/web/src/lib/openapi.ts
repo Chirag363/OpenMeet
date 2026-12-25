@@ -644,6 +644,305 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/transport/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Tasks */
+        get: operations["list_tasks_transport_tasks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transport/tasks/{task_id}/change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change Task
+         * @description Pass on a change, or the answer to its question. One that has ended starts again with it.
+         */
+        post: operations["change_task_transport_tasks__task_id__change_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transport/tasks/{task_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry Task */
+        post: operations["retry_task_transport_tasks__task_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transport/tasks/{task_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop Task */
+        post: operations["stop_task_transport_tasks__task_id__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transport/tasks/{task_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Task
+         * @description Publish the change under review.
+         */
+        post: operations["approve_task_transport_tasks__task_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transport/tasks/{task_id}/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep Agent
+         * @description Save the temporary agent of a task as a specialist, with the same tools.
+         */
+        post: operations["keep_agent_transport_tasks__task_id__keep_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transport/specialists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Specialists */
+        get: operations["list_specialists_transport_specialists_get"];
+        put?: never;
+        /** Add Specialist */
+        post: operations["add_specialist_transport_specialists_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transport/specialists/{specialist_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change Specialist
+         * @description Work that has already started keeps the instructions it began with.
+         */
+        put: operations["change_specialist_transport_specialists__specialist_id__put"];
+        post?: never;
+        /** Remove Specialist */
+        delete: operations["remove_specialist_transport_specialists__specialist_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runner/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Claim Task */
+        post: operations["claim_task_runner_claim_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runner/tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check In
+         * @description The service calls this every few seconds. The reply says whether to go on, and what people added.
+         */
+        post: operations["check_in_runner_tasks__task_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runner/tasks/{task_id}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish Task */
+        post: operations["finish_task_runner_tasks__task_id__finish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transport/outcomes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Outcomes
+         * @description One meeting's, or the latest word on each matter across all meetings.
+         */
+        get: operations["list_outcomes_transport_outcomes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transport/outcomes/{outcome_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change Outcome */
+        post: operations["change_outcome_transport_outcomes__outcome_id__post"];
+        /** Remove Outcome */
+        delete: operations["remove_outcome_transport_outcomes__outcome_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transport/outcomes/{outcome_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Outcome
+         * @description Ask the app now whether the linked ticket is finished.
+         */
+        post: operations["check_outcome_transport_outcomes__outcome_id__check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transport/outcomes/{outcome_id}/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look For Work
+         * @description Search the connected apps for the ticket or pull request that does this.
+         */
+        post: operations["look_for_work_transport_outcomes__outcome_id__look_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transport/outcomes/{outcome_id}/ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Draft Ticket */
+        post: operations["draft_ticket_transport_outcomes__outcome_id__ticket_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/transport/agents": {
         parameters: {
             query?: never;
@@ -1159,6 +1458,39 @@ export interface components {
              */
             allow_spoken_answers: boolean;
         };
+        /** Change */
+        Change: {
+            /** Status */
+            status?: ("open" | "done") | null;
+            /** Text */
+            text?: string | null;
+            /** Owner */
+            owner?: string | null;
+            /** Due */
+            due?: string | null;
+            /** Link */
+            link?: string | null;
+        };
+        /** CheckIn */
+        CheckIn: {
+            /**
+             * Progress
+             * @default
+             */
+            progress: string;
+            /**
+             * Question
+             * @default
+             */
+            question: string;
+            /**
+             * State
+             * @default {}
+             */
+            state: {
+                [key: string]: string | number | null;
+            };
+        };
         /** ComposioStatus */
         ComposioStatus: {
             /** Configured */
@@ -1216,6 +1548,16 @@ export interface components {
             treg: components["schemas"]["TregStatus"];
             composio: components["schemas"]["ComposioStatus"];
         };
+        /**
+         * Crew
+         * @description Whom the main agent can give work to, and whether the coding service is running.
+         */
+        Crew: {
+            /** Specialists */
+            specialists: components["schemas"]["Specialist"][];
+            /** Coder Ready */
+            coder_ready: boolean;
+        };
         /** Deleted */
         Deleted: {
             /** Deleted */
@@ -1234,6 +1576,33 @@ export interface components {
             status: string;
             /** Error */
             error: string | null;
+        };
+        /** Ending */
+        Ending: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "done" | "review" | "failed";
+            /** Result */
+            result: string;
+            /**
+             * Link
+             * @default
+             */
+            link: string;
+            /**
+             * Preview
+             * @default
+             */
+            preview: string;
+            /**
+             * State
+             * @default {}
+             */
+            state: {
+                [key: string]: string | number | null;
+            };
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1312,6 +1681,38 @@ export interface components {
             /** Action Items */
             action_items: components["schemas"]["ActionItem"][];
         };
+        /**
+         * Mention
+         * @description The same matter in another meeting.
+         */
+        Mention: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Meeting Id
+             * Format: uuid
+             */
+            meeting_id: string;
+            /**
+             * Met At
+             * Format: date-time
+             */
+            met_at: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "decision" | "commitment" | "question" | "risk";
+            /** Text */
+            text: string;
+            /** Said By */
+            said_by: string;
+            /** At Seconds */
+            at_seconds: number | null;
+        };
         /** Message */
         Message: {
             /**
@@ -1362,6 +1763,120 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /** NewSpecialist */
+        NewSpecialist: {
+            /** Name */
+            name: string;
+            /** Purpose */
+            purpose: string;
+            /** Instructions */
+            instructions: string;
+            /**
+             * Tools
+             * @default []
+             */
+            tools: string[];
+            /**
+             * Repository
+             * @default
+             */
+            repository: string;
+            /**
+             * Minutes
+             * @default 10
+             */
+            minutes: number;
+            /**
+             * Max Tokens
+             * @default 300000
+             */
+            max_tokens: number;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Kind
+             * @default tools
+             * @enum {string}
+             */
+            kind: "tools" | "code";
+        };
+        /**
+         * Outcome
+         * @description A decision, commitment, open question, or risk. Who said it and when come from the captions.
+         */
+        Outcome: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Meeting Id
+             * Format: uuid
+             */
+            meeting_id: string;
+            /**
+             * Met At
+             * Format: date-time
+             */
+            met_at: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "decision" | "commitment" | "question" | "risk";
+            /** Text */
+            text: string;
+            /** Said By */
+            said_by: string;
+            /** At Seconds */
+            at_seconds: number | null;
+            platform: components["schemas"]["Platform"];
+            /** Topic */
+            topic: string;
+            /** Quote */
+            quote: string;
+            /** Owner */
+            owner: string;
+            /** Due */
+            due: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "done";
+            /** Note */
+            note: string;
+            /** Closed In */
+            closed_in: string | null;
+            /** Checked At */
+            checked_at: string | null;
+            /** Link */
+            link: string;
+            /** Ticket */
+            ticket: string;
+            /** Action Status */
+            action_status: string | null;
+            /** Task */
+            task: string | null;
+            /** Earlier */
+            earlier: components["schemas"]["Mention"][];
+            later: components["schemas"]["Mention"] | null;
+        };
+        /** Outcomes */
+        Outcomes: {
+            /** Items */
+            items: components["schemas"]["Outcome"][];
+            /** Can Draft */
+            can_draft: boolean;
+            /** Can Look */
+            can_look: boolean;
+            /** Everyone */
+            everyone: boolean;
         };
         /** Person */
         Person: {
@@ -1489,6 +2004,46 @@ export interface components {
             said_at: number | null;
             /** Interrupts */
             interrupts: boolean;
+        };
+        /** RunnerNews */
+        RunnerNews: {
+            /** Status */
+            status: string;
+            /** News */
+            news: components["schemas"]["TaskNote"][];
+        };
+        /**
+         * RunnerTask
+         * @description What the coding service needs for one task.
+         */
+        RunnerTask: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /** Request */
+            request: string;
+            /** Instructions */
+            instructions: string;
+            /** Repository */
+            repository: string;
+            /** Minutes */
+            minutes: number;
+            /** Captions */
+            captions: {
+                [key: string]: string;
+            }[];
+            /** Log */
+            log: components["schemas"]["TaskNote"][];
+            /** Approved */
+            approved: boolean;
+            /** State */
+            state: {
+                [key: string]: string | number | null;
+            };
         };
         /** ServerInput */
         ServerInput: {
@@ -1656,6 +2211,69 @@ export interface components {
              */
             expires_at: string;
         };
+        /** Specialist */
+        Specialist: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "tools" | "code" | "temporary";
+            /** Name */
+            name: string;
+            /** Purpose */
+            purpose: string;
+            /** Instructions */
+            instructions: string;
+            /** Tools */
+            tools: string[];
+            /** Repository */
+            repository: string;
+            /** Minutes */
+            minutes: number;
+            /** Max Tokens */
+            max_tokens: number;
+            /** Enabled */
+            enabled: boolean;
+        };
+        /** SpecialistInput */
+        SpecialistInput: {
+            /** Name */
+            name: string;
+            /** Purpose */
+            purpose: string;
+            /** Instructions */
+            instructions: string;
+            /**
+             * Tools
+             * @default []
+             */
+            tools: string[];
+            /**
+             * Repository
+             * @default
+             */
+            repository: string;
+            /**
+             * Minutes
+             * @default 10
+             */
+            minutes: number;
+            /**
+             * Max Tokens
+             * @default 300000
+             */
+            max_tokens: number;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+        };
         /** SpokenAnswers */
         SpokenAnswers: {
             /** Allow Spoken Answers */
@@ -1683,6 +2301,80 @@ export interface components {
          * @enum {string}
          */
         Status: "starting" | "join_unconfirmed" | "joining" | "waiting_room" | "in_call" | "listening" | "capture_denied" | "stopping" | "ended" | "failed";
+        /**
+         * Task
+         * @description Work in the background. `runner` is who does it: OpenMeet, the coding service, or an outside agent.
+         */
+        Task: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Meeting Id */
+            meeting_id: string | null;
+            /**
+             * Runner
+             * @enum {string}
+             */
+            runner: "openmeet" | "code" | "agent";
+            /** Agent */
+            agent: string;
+            /** Temporary */
+            temporary: boolean;
+            /** Title */
+            title: string;
+            /** Request */
+            request: string;
+            /** Asked By */
+            asked_by: string;
+            /** In Call */
+            in_call: boolean;
+            /** Private */
+            private: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "waiting" | "review" | "done" | "failed" | "stopped";
+            /** Log */
+            log: components["schemas"]["TaskNote"][];
+            /** Result */
+            result: string;
+            /** Link */
+            link: string;
+            /** Preview */
+            preview: string;
+            /** Tokens */
+            tokens: number;
+            /** Drafts */
+            drafts: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** TaskNote */
+        TaskNote: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "progress" | "question" | "answer" | "change" | "approved";
+            /** Text */
+            text: string;
+        };
         /** ToolServer */
         ToolServer: {
             /**
@@ -1737,6 +2429,11 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** Words */
+        Words: {
+            /** Text */
+            text: string;
         };
     };
     responses: never;
@@ -3049,6 +3746,597 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Deleted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_tasks_transport_tasks_get: {
+        parameters: {
+            query?: {
+                meeting_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_task_transport_tasks__task_id__change_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Words"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_task_transport_tasks__task_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_task_transport_tasks__task_id__stop_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_task_transport_tasks__task_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    keep_agent_transport_tasks__task_id__keep_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Specialist"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_specialists_transport_specialists_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Crew"];
+                };
+            };
+        };
+    };
+    add_specialist_transport_specialists_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSpecialist"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Specialist"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_specialist_transport_specialists__specialist_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                specialist_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpecialistInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Specialist"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_specialist_transport_specialists__specialist_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                specialist_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Deleted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    claim_task_runner_claim_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunnerTask"] | null;
+                };
+            };
+        };
+    };
+    check_in_runner_tasks__task_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunnerNews"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finish_task_runner_tasks__task_id__finish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Ending"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunnerNews"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_outcomes_transport_outcomes_get: {
+        parameters: {
+            query?: {
+                meeting_id?: string | null;
+                kind?: ("decision" | "commitment" | "question" | "risk") | null;
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcomes"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_outcome_transport_outcomes__outcome_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                outcome_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Change"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_outcome_transport_outcomes__outcome_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                outcome_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Deleted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_outcome_transport_outcomes__outcome_id__check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                outcome_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    look_for_work_transport_outcomes__outcome_id__look_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                outcome_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    draft_ticket_transport_outcomes__outcome_id__ticket_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                outcome_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
                 };
             };
             /** @description Validation Error */

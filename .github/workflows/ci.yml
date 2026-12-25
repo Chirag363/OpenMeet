@@ -61,6 +61,9 @@ jobs:
       - name: Check Python SDK
         run: uv run --no-project --with ./packages/sdk-python python -c "import openmeet"
 
+      - name: Check OpenMausBot bridge
+        run: uv run --no-project --with-editable ./packages/sdk-python python integrations/openmausbot/test_bridge.py
+
       - name: Audit Python dependencies
         working-directory: apps/api
         run: |
@@ -100,6 +103,10 @@ jobs:
       - name: Build TypeScript SDK
         working-directory: packages/sdk-typescript
         run: npm ci
+
+      - name: Test the coding service
+        working-directory: apps/coder
+        run: node --test --test-force-exit coder.test.mjs
 
       - name: Audit npm dependencies
         run: npm audit --audit-level=moderate

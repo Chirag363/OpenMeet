@@ -92,9 +92,10 @@ def test_answer_from_a_connected_app_is_read_only(tmp_path):
 
 
 def test_app_results_are_private_in_a_meeting_unless_everyone_may_ask(tmp_path):
-    def private(in_meeting):
+    def private(in_meeting, before=False):
         async def attempt(client):
             toolbox = Toolbox(Connectors(client, keys), in_meeting=in_meeting)
+            toolbox.private = before
             toolbox.found["GMAIL_FETCH_EMAILS"] = "gmail"
             await toolbox.run("use_app_tool", '{"name": "GMAIL_FETCH_EMAILS", "arguments_json": "{}"}')
             return toolbox.private
@@ -104,6 +105,7 @@ def test_app_results_are_private_in_a_meeting_unless_everyone_may_ask(tmp_path):
     assert private(True) and not private(False)
     keys.save(ProviderKeys(composio_everyone=True))
     assert not private(True)
+    assert private(True, before=True)  # What another tool found stays private.
 
 
 def test_a_tool_that_was_not_looked_up_is_refused(tmp_path):

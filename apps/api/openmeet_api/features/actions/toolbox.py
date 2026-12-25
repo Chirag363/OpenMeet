@@ -47,7 +47,7 @@ async def equip(toolbox: Toolbox, actions: Actions | None, asker: Asker, helpers
                 "title": {"type": "string", "description": "Short and specific"},
                 "description": {"type": "string", "description": "What was said about it, for someone who was not there"},
                 "assignee": {"type": "string", "description": f"Blank unless they said who should do it.{known}"},
-            }), create_issue)
+            }), create_issue, "issues")
         if actions.can_message:
             async def message(to: str, text: str):
                 return await drafted(actions.draft_message(asker, text, to))
@@ -56,7 +56,7 @@ async def equip(toolbox: Toolbox, actions: Actions | None, asker: Asker, helpers
                 "to": {"type": "string", "description":
                        f"A person's name, or a channel such as #general. Blank for the usual channel.{known}"},
                 "text": {"type": "string"},
-            }), message)
+            }), message, "messages")
         toolbox.drafts = bool(trackers or actions.can_message)
 
     for server in await actions.servers.all():
@@ -96,5 +96,5 @@ def _add(toolbox: Toolbox, actions: Actions, asker: Asker, server: str, tool: di
         + (" Drafts it for the operator to approve." if changes else ""),
         {"arguments_json": {"type": "string",
                             "description": f"A JSON object matching this schema: {json.dumps(tool['schema'])[:3000]}"}},
-    ), use)
+    ), use, "servers")
     toolbox.drafts |= changes

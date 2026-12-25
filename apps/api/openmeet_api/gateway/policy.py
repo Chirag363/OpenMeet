@@ -14,6 +14,7 @@ ACTIONS: dict[str, tuple[Risk, bool]] = {
     "read": ("read_only", False),
     "request_to_speak": ("draft_write", False),
     "message_operator": ("read_only", False),
+    "report_task": ("read_only", False),  # Only the operator sees it, unless the agent may speak freely.
     "draft_action": ("draft_write", False),  # The operator still approves each one.
     "show_work": ("draft_write", True),  # So does this.
     "speak": ("sensitive_write", True),

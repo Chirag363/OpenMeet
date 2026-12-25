@@ -50,6 +50,13 @@ npm run typecheck
 npm run build
 ```
 
+For the coding service and the OpenMausBot bridge, run these from the repository root:
+
+```sh
+node --test apps/coder/coder.test.mjs
+uv run --no-project --with-editable ./packages/sdk-python python integrations/openmausbot/test_bridge.py
+```
+
 For a CLI change, run `./bin/openmeet --help` and the affected command from the repository root. Use a controlled API instance to verify the resulting status, exit code, and separation of JSON output from diagnostics. [CLI guide](docs/cli.md)
 
 ## Prepare a change for review

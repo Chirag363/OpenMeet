@@ -315,7 +315,7 @@ function Card({
   );
 }
 
-function MeetingToggle({
+export function MeetingToggle({
   title = "Use in meetings",
   checked,
   disabled,

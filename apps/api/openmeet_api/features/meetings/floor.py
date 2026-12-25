@@ -111,6 +111,8 @@ class Floor:
             helpers={} if stand_in else {
                 item.id: item.name for item in session.agents.values() if item is not agent and item.takes_tasks},
             stand_in=stand_in,
+            asked_by=next((item.speaker or "" for item in reversed(session.utterances)
+                           if item.start_seconds == session.latest_question_start), ""),
         )
         session.answer_question = session.latest_question
         session.answer = None

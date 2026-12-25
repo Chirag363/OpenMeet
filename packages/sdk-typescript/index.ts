@@ -11,7 +11,22 @@ export type Question = {
   captions: Caption[];
   answer: (text: string, sources?: string[]) => Promise<Turn>;
 };
-type Waited = { question_id?: string; question: string | null; recent_captions?: Caption[]; in_meeting?: boolean };
+/** A task of yours that people stopped or said something about. */
+export type TaskNews = { task_id: string; title: string; status: string; messages?: string[] };
+/** OpenMeet hands these over once, while you wait for a question. */
+export type Handlers = {
+  /** A private message from your operator. */
+  onMessage?: (text: string) => unknown;
+  onTask?: (task: TaskNews) => unknown;
+};
+type Waited = {
+  question_id?: string;
+  question: string | null;
+  recent_captions?: Caption[];
+  in_meeting?: boolean;
+  messages?: string[];
+  task_news?: TaskNews[];
+};
 
 /** Let your agent take part in meetings through OpenMeet. A thin layer over its MCP server. */
 export class OpenMeet {
@@ -49,10 +64,12 @@ export class OpenMeet {
     this.call<Turn>("request_to_speak", { text, sources, question_id: questionId, request_id: crypto.randomUUID() });
 
   /** Each question people ask this agent, until it is no longer in the meeting. */
-  async *questions(): AsyncGenerator<Question, void> {
+  async *questions({ onMessage, onTask }: Handlers = {}): AsyncGenerator<Question, void> {
     let seen: string | undefined;
     while (true) {
       const found = await this.call<Waited>("wait_for_question");
+      for (const text of found.messages ?? []) await onMessage?.(text);
+      for (const task of found.task_news ?? []) await onTask?.(task);
       const id = found.question_id;
       if (id && id === seen) {
         await new Promise((resolve) => setTimeout(resolve, 500)); // Not answered yet, so OpenMeet offers it again.

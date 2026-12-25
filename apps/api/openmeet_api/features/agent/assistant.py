@@ -1,3 +1,4 @@
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 import httpx
@@ -11,6 +12,10 @@ from openmeet_api.features.knowledge.embeddings import embed
 from openmeet_api.features.knowledge.store import KnowledgeStore
 from openmeet_api.harness import AgentFailure, Question, Reply, Source, citation
 
+if TYPE_CHECKING:
+    from openmeet_api.features.outcomes.outcomes import Outcomes
+    from openmeet_api.features.tasks.tasks import Tasks
+
 
 class Assistant:
     """OpenMeet's own agent: answers from the conversation, the attached knowledge base, and any connectors.
@@ -22,12 +27,15 @@ class Assistant:
 
     def __init__(self, client: httpx.AsyncClient, keys: CredentialStore | None,
                  connectors: Connectors | None = None, knowledge: KnowledgeStore | None = None,
-                 actions: Actions | None = None):
+                 actions: Actions | None = None, tasks: "Tasks | None" = None,
+                 outcomes: "Outcomes | None" = None):
         self.client = client
         self.keys = keys
         self.connectors = connectors
         self.knowledge = knowledge
         self.actions = actions
+        self.tasks = tasks
+        self.outcomes = outcomes
 
     def available(self) -> bool:
         return self.keys is not None and self.keys.ai is not None
@@ -37,18 +45,22 @@ class Assistant:
             documents, found = await self.documents(question.text, question.knowledge_id)
         except Exception as error:
             raise AgentFailure("retrieval_failed") from error
-        toolbox, absent = None, question.stand_in
+        toolbox, work, absent = None, [], question.stand_in
         if self.connectors and not absent:  # A stand-in says only what it was told, so it looks nothing up.
             toolbox = await equip(
                 Toolbox(self.connectors, in_meeting=in_meeting), self.actions,
                 Asker(self.id, self.name, question.meeting_id, question.text), question.helpers)
+            if self.tasks:
+                work = await self.tasks.offer(toolbox, question, in_call=in_meeting)
+            if self.outcomes:
+                await self.outcomes.offer(toolbox, question)
         try:
             text = await write_answer(self.client, self.keys.ai.chat, {
                 "question": question.text,
                 "transcript": question.transcript,
                 # A previous answer may cite documents that are no longer available for this call.
                 "previous_answer": None if question.knowledge_id and not found else question.previous_answer,
-                "sources": found,
+                "sources": found, "tasks": work,
             } | ({"brief": absent.brief} if absent else {}), toolbox, absent.person if absent else "")
         except HandOver as work:
             return Reply("", pass_to=work.agent_id)

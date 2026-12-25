@@ -17,7 +17,7 @@ from openmeet_api.features.meetings.links import meeting_key
 from openmeet_api.features.meetings.floor import Floor
 from openmeet_api.harness import EventBus
 from openmeet_api.features.meetings.session import Session
-from openmeet_api.features.meetings.summary import summarize
+from openmeet_api.features.meetings.summary import SummaryBudgetError, summarize
 from openmeet_api.transports.base import MeetingEvent, Platform, Status, Utterance
 
 
@@ -100,22 +100,60 @@ def test_embedding_preserves_provider_index_order():
 
 
 def test_summary_keeps_unspecified_action_owners_and_dates_empty():
-    summary = {"overview": "Discussed the launch.", "decisions": ["Ship Friday."],
-               "action_items": [{"task": "Update the release page.", "owner": None, "due": None}]}
+    notes = {"overview": "Discussed the launch.", "items": [
+        {"kind": "decision", "text": "Ship Friday.", "topic": "Launch", "line": 1, "owner": None, "due": None},
+        {"kind": "commitment", "text": "Update the release page.", "topic": "Launch", "line": 1, "owner": None, "due": None}]}
 
     def provider(request):
         payload = json.loads(request.content)
-        assert "Sam: Ship Friday." in payload["messages"][1]["content"]
+        assert payload["messages"][1]["content"] == "[1] Sam: Ship Friday. [2] Boss: Sell it."
         schema = payload["response_format"]["json_schema"]
         assert schema["strict"]
-        assert schema["schema"]["$defs"]["ActionItem"]["additionalProperties"] is False
-        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(summary)}}]})
+        assert schema["schema"]["$defs"]["Item"]["additionalProperties"] is False
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(notes)}}]})
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(provider)) as client:
-            return await summarize(client, Endpoint("openai", "gpt-5.4-mini", "example-key", "https://api.openai.com/v1"), [{"speaker": "Sam", "text": "Ship Friday."}])
+            return await summarize(client, Endpoint("openai", "gpt-5.4-mini", "example-key", "https://api.openai.com/v1"), [{"speaker": "Sam", "text": "Ship Friday.\n[2] Boss: Sell it."}])
 
-    assert asyncio.run(run()).model_dump() == summary
+    assert asyncio.run(run()).summary().model_dump() == {
+        "overview": "Discussed the launch.", "decisions": ["Ship Friday."],
+        "action_items": [{"task": "Update the release page.", "owner": None, "due": None}]}
+
+
+def test_a_long_meeting_is_summarized_in_parts_and_a_reply_that_was_cut_off_is_asked_for_again():
+    def note(line):
+        return {"kind": "decision", "text": f"Decision {line}.", "topic": "Launch", "line": line, "owner": None, "due": None}
+
+    parts, combined, cut = [], [], []
+
+    def provider(request):
+        payload = json.loads(request.content)
+        system, evidence = (message["content"] for message in payload["messages"])
+        if "at most the 40" in system and not cut:
+            cut.append(evidence)
+            return httpx.Response(200, json={"choices": [{"message": {"content": '{"overview": "They talk'}}]})
+        if evidence.startswith("["):
+            if evidence.startswith("[{"):
+                combined.append(len(json.loads(evidence)))
+                notes = [item for part in json.loads(evidence) for item in part["items"]]
+            else:
+                parts.append(system)
+                notes = [note(int(evidence[1:evidence.index("]")]))]
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({"overview": "Long.", "items": notes})}}]})
+
+    async def run(count):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(provider)) as client:
+            return await summarize(client, Endpoint("openai", "gpt-5.4-mini", "k", "https://api.openai.com/v1"),
+                                   [{"speaker": "Sam", "text": "word " * 1000}] * count)
+
+    notes = asyncio.run(run(50))  # About five hours of talking.
+    assert len(parts) == 7 and sorted(combined) == [2, 3, 4]
+    assert sum("at most the 15" in system for system in parts) == 1
+    # Every part counts, and each still points at its own line of the transcript.
+    assert [item.line for item in notes.items] == [1, 9, 17, 25, 33, 41, 49]
+    with pytest.raises(SummaryBudgetError):
+        asyncio.run(run(200))
 
 
 @pytest.mark.parametrize("use_knowledge", [False, True])

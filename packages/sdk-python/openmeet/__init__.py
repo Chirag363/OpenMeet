@@ -2,7 +2,7 @@
 
 import asyncio
 import uuid
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 
 import httpx2
@@ -64,11 +64,19 @@ class OpenMeet:
     async def context(self) -> dict:
         return await self.call("get_meeting_context")
 
-    async def questions(self) -> AsyncIterator[Question]:
-        """Each question people ask this agent, until it is no longer in the meeting."""
+    async def questions(
+        self, on_message: Callable[[str], Awaitable[None]] | None = None, on_task: Callable[[dict], Awaitable[None]] | None = None,
+    ) -> AsyncIterator[Question]:
+        """Each question people ask this agent, until it is no longer in the meeting.
+
+        OpenMeet hands over two more things here, once. `on_message` gets each private message from your operator. `on_task`
+        gets each task of yours that people stopped or said something about, with its task_id, status, and messages."""
         seen = None
         while True:
             found = await self.call("wait_for_question")
+            for handler, items in ((on_message, found.get("messages", [])), (on_task, found.get("task_news", []))):
+                for item in items if handler else []:
+                    await handler(item)
             if found.get("question_id"):
                 if found["question_id"] == seen:
                     await asyncio.sleep(0.5)  # Not answered yet, so OpenMeet offers it again.

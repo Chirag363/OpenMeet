@@ -41,6 +41,7 @@ class RemoteAgent:
         self.profile = profile
         self.waiting: dict[str, tuple[Question, asyncio.Future[Reply]]] = {}
         self.inbox: list[str] = []  # Private messages from the operator that it has not picked up yet.
+        self.task_news: set[UUID] = set()  # Its tasks that someone stopped or had something to say about.
         self.seen_at: float | None = None  # When it last called in.
 
     @property

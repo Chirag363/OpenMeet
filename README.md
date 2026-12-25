@@ -2,7 +2,7 @@
 
 OpenMeet is an MIT-licensed, self-hosted meeting assistant for Google Meet and Zoom — and a **meeting harness for any agent**. Use the built-in assistant, or bring your own over MCP.
 
-Today, OpenMeet joins calls as a named participant via [Recall.ai](https://www.recall.ai), listens to live transcription, answers spoken questions using OpenAI text and realtime voice, indexes approved knowledge bases with `pgvector` citations, and archives transcripts, summaries, decisions, and action items.
+Today, OpenMeet joins calls as a named participant via [Recall.ai](https://www.recall.ai), listens to live transcription, answers spoken questions using OpenAI text and realtime voice, indexes approved knowledge bases with `pgvector` citations, and archives transcripts, summaries, decisions, and commitments.
 
 > **Current runtime scope:** One operator workspace, one API process, and one active meeting at a time. Run the [live transport verification checklist](docs/transport-test.md) against your provider accounts before relying on production calls.
 
@@ -77,8 +77,10 @@ Run only PostgreSQL + `pgvector` in Docker via [`infra/compose.dev.yaml`](infra/
 | --- | --- |
 | **Meetings** | Join or leave, monitor bot state, recover uncertain joins, read recent transcript and cited answers, download the full transcript, and review or delete archived summaries. |
 | **Actions** | Say "OpenMeet, file a ticket for that" and approve the draft. Works with Linear, Jira, GitHub, Slack, and your own MCP tools. Set it up under **Connectors**. |
+| **Tasks** | Ask for longer work in a call, such as "change the headline on our site". An agent does it in the background while OpenMeet goes on listening. You see how it is going, change or stop it, and approve what goes live. [How it works](docs/operations.md#tasks) |
+| **Decisions** | See who decided and promised what, how it changed between meetings, and which commitments are finished, with the ticket or pull request as proof. Or ask in a call. [How it works](docs/operations.md#decisions-and-commitments) |
 | **Notes and handover** | OpenMeet can notice when something in your apps fits the conversation and tell you privately. Step out of a call and let an agent answer for you within a brief you write. |
-| **Agents** | Let OpenDual, Claude Code, or any MCP client join the call through the same bot. Each has its own token and limits, and you approve what it says if you want to. [Guide](integrations/README.md) |
+| **Agents** | Let OpenDual, OpenMausBot, Claude Code, or any MCP client join the call through the same bot. Each has its own token and limits, and you approve what it says if you want to. [Guide](integrations/README.md) |
 | **Knowledge bases** | Upload PDF, Markdown, or UTF-8 text (up to 5 MB) and watch indexing. Bases remain private for meetings until you select **Allow spoken answers**. |
 | **Settings** | Store encrypted Recall and AI provider keys on the server and verify provider and model availability. |
 | **CLI** | Install, join, inspect/recover status, and leave from a terminal or script via [`./bin/openmeet`](bin/openmeet). |
@@ -96,12 +98,13 @@ Run only PostgreSQL + `pgvector` in Docker via [`infra/compose.dev.yaml`](infra/
 OpenMeet/
 ├── apps/
 │   ├── api/            # FastAPI backend, background jobs, migrations, tests
+│   ├── coder/          # Optional: website and code changes with Claude Code or Codex
 │   └── web/            # Landing page and console, built to static files
 ├── bin/
 │   └── openmeet        # Setup and operator CLI, no dependencies
 ├── docs/               # Architecture, operations, CLI, verification, and review guides
 ├── infra/              # Hybrid dev Compose stack and deployment notes
-├── integrations/       # Guides for connecting your own agent (OpenDual, Claude Code)
+├── integrations/       # Guides for connecting your own agent (OpenDual, OpenMausBot, Claude Code)
 ├── packages/           # Shared API contract; and small Python and TypeScript SDKs
 ├── Dockerfile          # One image with the API and the built console
 ├── compose.yaml        # Database, OpenMeet, and an optional tunnel or Caddy

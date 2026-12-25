@@ -43,6 +43,10 @@ Each call gets its own chat in OpenDual, with every question, answer, and the no
 | An answer that draws on your apps, files, or memory, whatever you chose | On the call's page in OpenMeet |
 | Work that changes or sends something | In OpenDual |
 
+## Longer work
+
+When someone asks for something longer, your Dual says who is on it, gives it to the bot whose job it is, and goes on listening. OpenMeet lists it under **Tasks** with that bot's name. People can ask how it is going, change it, or stop it, in the call or in the console. The bot asks you in OpenDual before it changes or sends anything. This needs an OpenDual with bots for the work. [Which bots to make](../team.md)
+
 OpenDual must be running for the whole call. If it restarts, it carries on in the same chat.
 
 ## Checklist for a real call
@@ -50,6 +54,7 @@ OpenDual must be running for the whole call. If it restarts, it carries on in th
 - [ ] OpenDual joins, and the console shows it under **Agents in this call**
 - [ ] Say "OpenDual, give us an update". It answers aloud, starting with "OpenDual, for" and your name
 - [ ] Ask it something only your mail or notes can answer. It says it will come back, and the answer waits for you in the console
+- [ ] With a bot in OpenDual that writes tickets, say "OpenDual, turn that into tickets". It says who is on it, answers another question meanwhile, and the work shows under **Tasks**
 - [ ] Say "OpenDual, stop" while it talks. It goes quiet
 - [ ] Add a second agent such as [Claude Code](../README.md#claude-code) to the same call. No second bot appears, and they take turns
 - [ ] End the call. The notes appear in the call's chat in OpenDual

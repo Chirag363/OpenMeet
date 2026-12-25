@@ -17,6 +17,7 @@
 - [Root README](../README.md) — Overview, diagrams, quick start, and layout.
 - [apps/api/README.md](../apps/api/README.md) — FastAPI control plane, worker, module layout, and tests.
 - [apps/web/README.md](../apps/web/README.md) — Landing page and console: sign-in flow and feature folders.
+- [apps/coder](operations.md#coding-service) — Optional coding service for website and code tasks.
 - [infra/README.md](../infra/README.md) — Trust boundaries, Docker Compose, and hybrid dev database setup.
 - [packages/README.md](../packages/README.md) — API contract, Python and TypeScript SDKs.
-- [integrations/README.md](../integrations/README.md) — Connect OpenDual, Claude Code, or any MCP client.
+- [integrations/README.md](../integrations/README.md) — Connect OpenDual, OpenMausBot, Claude Code, or any MCP client.
